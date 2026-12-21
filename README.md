@@ -25,7 +25,9 @@ src/main.rs      App + window (1280x720, scale 1.0) + plugins
 src/app.rs       AppPlugin: your plugins go here
 src/dev/         dev-only tooling (feature `dev`, default on)
 assets/
-release.json    release config; tools/release/ packaging scripts; web/ page shell
+release.json     per-game release config
+tools/release/   packaging scripts (Windows, web)
+web/             web page shell + cross-browser session
 AGENTS.md        agent rules; CLAUDE.md imports it
 docs/            kit docs: KIT (status), SETUP, NEW_PROJECT, AGENT_TOOLING, TROUBLESHOOTING
 tools/brp_smoke  tooling test fixture (kit only)

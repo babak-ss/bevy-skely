@@ -19,7 +19,7 @@ pwsh tools/release/package-windows.ps1 [-SmokeSeconds <n>]
 ```
 
 Values come from `release.json` (`displayName`, `archiveName`, `devMarkers`, `extraLicenses`,
-`windows.smokeSeconds`; `tracks.windows` must be `true`). It runs fmt, clippy and tests, proves the
+`windows.smokeSeconds`; `tracks.windows` must be `true`: set it for the first local run, see step 5). It runs fmt, clippy and tests, proves the
 dev crates are out of the dependency graph, checks `windows_subsystem = "windows"` in `src/main.rs`,
 builds, scans the exe for `devMarkers` and for the build's version string, generates
 `THIRD_PARTY_LICENSES.html` with `cargo-about` (installed once if missing), stages exe + `assets/` +
@@ -81,14 +81,24 @@ The page URL is `https://<user>.itch.io/<game>`; repo variable `ITCH_TARGET` is 
 
 Default: CI. `publish.yml` pushes the approved zip to channel `windows` when secret
 `BUTLER_API_KEY` and variable `ITCH_TARGET` are set (`docs/RELEASING.md`); the `release` skill starts
-it. Use butler by hand only when the user picks that route; it is an outward action. `butler login`
-needs the user (`! butler login`); show the push command and wait for a yes:
+it. Use butler by hand only when the user picks that route; it is an outward action. It pushes the
+approved artefact, the draft's zip (a local `dist/` zip is a different build). `butler login` needs
+the user (`! butler login`). Download the draft asset, then show the push command and wait for a yes
+before running it:
 
 ```
-butler push dist/<archiveName>-<version>-windows.zip <user>/<game>:windows --userversion <version>
+gh release download <tag> -p '*-windows.zip' -D <dir>
+butler push <dir>/<archiveName>-<version>-windows.zip <user>/<game>:windows --userversion <version>
 ```
 
 Poll `butler status <user>/<game>:windows` until the build reads processed. A push never changes the
 page's visibility.
 
 **Gate:** the upload appears in the page's Edit → Uploads list.
+
+## 5. Turn the track on
+
+Setup leaves a new game's Windows track off, and the script refuses to run while it is off. Set
+`"windows": true` under `tracks` in `release.json` for the first local run (step 1) and keep it
+only once that run passes; revert it when the build is not shippable yet. While it is `true`, a
+`windows-vX.Y.Z` tag is accepted. Shipping it is the `release` skill's job.

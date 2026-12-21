@@ -12,7 +12,9 @@ secrets: `docs/RELEASING.md`.
 
 **Outward actions** are the tag push, `gh workflow run publish.yml` and any itch push. Before
 each one, show the exact command and what it makes visible, then wait for a yes to that action.
-A yes to an earlier step is no yes to this one. Never merge a PR: the user merges.
+A yes to an earlier step is no yes to this one. Invoking `/release` is the yes to pushing the
+`release/vX.Y.Z` branch and opening its prep PR; it is no yes to anything else. Never merge a PR: the
+user merges.
 
 Every step ends on its **gate**.
 
@@ -22,8 +24,9 @@ Ask in one message, then wait:
 
 - Which track(s): `windows`, `web`. A track with `false` under `tracks` in `release.json` is off:
   windows → skill `windows-release`; web → skill `bevy-web-release` (its last step enables it).
-- Version `X.Y.Z`: patch for fixes, minor for features. Show where each track stands, newest first:
+- Version `X.Y.Z`: patch for fixes, minor for features. Run `git fetch --tags`, then show where each track stands, newest first:
   `git tag -l "windows-v*" --sort=-v:refname` and `git tag -l "web-v*" --sort=-v:refname`.
+  No tag for a track means it has never shipped (first release).
   The version may already be in `Cargo.toml` when the other track shipped it: then skip step 2.
 - AI use since the last release (feeds the itch AI disclosure).
 
@@ -62,7 +65,7 @@ Run them only on a yes (outward action). A rehearsal needs no tag:
 
 `gh run list --workflow release.yml --limit 1`, then `gh run watch <id> --exit-status`. On a red
 run read `gh run view <id> --log-failed`: a code problem goes through a new PR and a new patch
-version; a flaky one is `gh run rerun <id>` (a re-run replaces the draft and its assets). A tag
+version; a flaky one is `gh run rerun <id>`, after asking the user (a re-run replaces the draft and its assets). A tag
 whose Release is already public is refused: bump the version.
 
 **Gate:** run green and the draft exists (`gh release view <tag>`).

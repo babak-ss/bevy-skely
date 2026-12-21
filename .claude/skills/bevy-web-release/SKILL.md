@@ -11,9 +11,9 @@ it. A difference that isn't written down with a decision, in the port inventory 
 per-browser table, is a bug.
 
 Build mechanics (manifest, wasm-bindgen, WebGL2/WebGPU features) live in
-skill `bevy-wasm-webgpu`; browser saves in
-`bevy-save-load`; audio unlock detail in
-`bevy-audio`. Browser and portal rules with sources and numbers:
+skill `bevy-wasm-webgpu` (if installed); browser saves in
+`bevy-save-load` (if installed); audio unlock detail in
+`bevy-audio` (if installed). Browser and portal rules with sources and numbers:
 [references/platform-standards.md](references/platform-standards.md); read it before step 4.
 
 Native behaviour must not change: every web change sits behind `cfg(target_arch = "wasm32")` or
@@ -117,7 +117,7 @@ cargo clippy --target wasm32-unknown-unknown --no-default-features -- -D warning
 <pwsh tools/release/package-web.ps1>
 ```
 
-Add the two wasm lines to the project's documented quality gate (`AGENTS.md`).
+Confirm `AGENTS.md` lists the two wasm lines (it carries them for when `tracks.web` is `true`).
 
 Then run the build in every browser of the support matrix. Serve the build over HTTP (the
 checker below serves a folder itself, with `.wasm` as `application/wasm`). Native runs keep
@@ -222,7 +222,8 @@ Verification level: <highest level reached with evidence>
 
 ## 6. Turn the track on
 
-Once the matrix passes and the report is filled, set `"web": true` under `tracks` in `release.json`
+`package-web.ps1` refuses while the track is off: set it to `true` locally for steps 4–5, and commit
+it only once the matrix passes and the report is filled. Setting `"web": true` under `tracks` in `release.json`
 (setup leaves it `false` in a new game, so no game gets a web release before it is ported). From
 then on `ci.yml` runs the wasm check/clippy and a `web-vX.Y.Z` tag is accepted. Shipping it is the
 `release` skill's job.
