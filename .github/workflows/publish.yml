@@ -93,12 +93,12 @@ jobs:
             echo "--- butler status $ITCH_TARGET:$CHANNEL ---"
             echo "$out"
             ver_re="(^|[^0-9.])${VERSION//./\\.}([^0-9.]|\$)"
-            line=$(printf '%s\n' "$out" | grep -E "$ver_re" | head -n1 || true)
-            if [ -n "$line" ]; then
-              if printf '%s' "$line" | grep -qiE 'failed|error'; then
-                echo "::error::itch.io failed to process the build: $line"; exit 1
+            lines=$(printf '%s\n' "$out" | grep -E "$ver_re" || true)
+            if [ -n "$lines" ]; then
+              if printf '%s\n' "$lines" | grep -qiE '\b(failed|error)\b'; then
+                echo "::error::itch.io failed to process the build:"; printf '%s\n' "$lines"; exit 1
               fi
-              if ! printf '%s' "$line" | grep -qiE 'process|pending|queue|wait'; then
+              if ! printf '%s\n' "$lines" | grep -qiE '\b(processing|pending|queued|waiting)\b'; then
                 echo "itch.io processed $VERSION on $CHANNEL"; exit 0
               fi
             fi
