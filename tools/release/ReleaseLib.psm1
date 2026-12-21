@@ -22,6 +22,9 @@ function Get-ReleaseConfig {
         }
         if ($tracks.Value.$t -isnot [bool]) { throw "release.json 'tracks.$t' must be true or false" }
     }
+    if ($null -eq $c.PSObject.Properties['extraLicenses']) {
+        $c | Add-Member -NotePropertyName extraLicenses -NotePropertyValue @()
+    }
     $c
 }
 
@@ -133,14 +136,19 @@ function Set-ReleaseBuildEnv {
     $env:RELEASE_NAME = $display
 }
 
-# Copies <Source>/assets to <Dest>/assets without .gitkeep files; no-op when there is no assets/.
+# Copies <Source>/assets to <Dest>/assets without .gitkeep files. No-op when there is no assets/;
+# directories that would hold only .gitkeep are not created (an assets/ with nothing real stages nothing).
 function Get-StageAssetsCopy {
     param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Dest)
     $from = Join-Path $Source 'assets'
     if (-not (Test-Path $from)) { return }
-    $to = Join-Path $Dest 'assets'
-    Copy-Item -Recurse $from $to
-    Get-ChildItem $to -Recurse -Force -Filter '.gitkeep' | Remove-Item -Force
+    $fromFull = (Resolve-Path $from).Path
+    foreach ($file in Get-ChildItem $fromFull -Recurse -File -Force) {
+        if ($file.Name -eq '.gitkeep') { continue }
+        $target = Join-Path (Join-Path $Dest 'assets') $file.FullName.Substring($fromFull.Length).TrimStart('\', '/')
+        New-Item -ItemType Directory -Force (Split-Path $target -Parent) | Out-Null
+        Copy-Item $file.FullName $target
+    }
 }
 
 Export-ModuleMember -Function Get-ReleaseConfig, Get-CargoVersion, Get-BinaryName, Get-ReleaseCommit,

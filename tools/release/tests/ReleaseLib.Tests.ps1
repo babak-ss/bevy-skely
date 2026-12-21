@@ -247,3 +247,25 @@ Test-Case 'Get-StageAssetsCopy is a no-op without assets/' {
         Assert-True (-not (Test-Path (Join-Path $dst 'assets'))) 'assets/ was created'
     } finally { Remove-Item $src, $dst -Recurse -Force }
 }
+
+# --- review edge cases ---
+Test-Case 'Get-StageAssetsCopy with only .gitkeep stages nothing and leaves no assets/' {
+    $src = New-TempDir 'rl-src-'
+    $dst = New-TempDir 'rl-dst-'
+    try {
+        New-Item -ItemType Directory (Join-Path $src 'assets') | Out-Null
+        Set-Content (Join-Path $src 'assets/.gitkeep') ''
+        Get-StageAssetsCopy -Source $src -Dest $dst
+        Assert-True (-not (Test-Path (Join-Path $dst 'assets'))) 'empty assets/ was left in the stage'
+    } finally { Remove-Item $src, $dst -Recurse -Force }
+}
+Test-Case 'Get-BinaryName keeps the hyphen of an implicit bin' {
+    Assert-Equal 'my-game' (Get-BinaryName -Root (Join-Path $fx 'hyphen'))
+}
+Test-Case 'Get-ReleaseConfig defaults a missing extraLicenses to an empty array' {
+    $tmp = New-ConfigDir { param($c) $c.PSObject.Properties.Remove('extraLicenses') }
+    try {
+        $c = Get-ReleaseConfig -Root $tmp
+        Assert-Equal 0 @($c.extraLicenses).Count
+    } finally { Remove-Item $tmp -Recurse -Force }
+}
