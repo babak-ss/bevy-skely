@@ -1,0 +1,129 @@
+# Shared release helpers. Every function takes -Root (repo dir), default = the repo root.
+# One function per concern; later tasks add more below.
+
+$script:DefaultRoot = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path
+
+function Get-ReleaseConfig {
+    param([string]$Root = $script:DefaultRoot)
+    $path = Join-Path $Root 'release.json'
+    if (-not (Test-Path $path)) { throw "release.json not found at $path" }
+    $c = Get-Content $path -Raw | ConvertFrom-Json
+    foreach ($key in 'displayName', 'archiveName') {
+        if ($null -eq $c.PSObject.Properties[$key]) { throw "release.json is missing '$key'" }
+    }
+    $tracks = $c.PSObject.Properties['tracks']
+    foreach ($t in 'windows', 'web') {
+        if ($null -eq $tracks -or $null -eq $tracks.Value.PSObject.Properties[$t]) {
+            throw "release.json is missing 'tracks.$t'"
+        }
+    }
+    $c
+}
+
+function Get-CargoVersion {
+    param([string]$Root = $script:DefaultRoot)
+    $inPackage = $false
+    foreach ($line in Get-Content (Join-Path $Root 'Cargo.toml')) {
+        if ($line -match '^\s*\[(.+?)\]\s*$') { $inPackage = ($Matches[1] -eq 'package'); continue }
+        if ($inPackage -and $line -match '^\s*version\s*=\s*"([^"]+)"') { return $Matches[1] }
+    }
+    throw "no [package] version in $(Join-Path $Root 'Cargo.toml')"
+}
+
+function Get-BinaryName {
+    param([string]$Root = $script:DefaultRoot)
+    $json = & cargo metadata --no-deps --format-version 1 --manifest-path (Join-Path $Root 'Cargo.toml')
+    if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
+    $bins = @(($json | ConvertFrom-Json).packages.targets | Where-Object { $_.kind -contains 'bin' })
+    if ($bins.Count -ne 1) { throw "expected exactly one bin target, found $($bins.Count)" }
+    $bins[0].name
+}
+
+# 'a1b2c3d' or 'a1b2c3d-dirty'; $null when Root is not a git repo with a commit.
+function Get-ReleaseCommit {
+    param([string]$Root = $script:DefaultRoot)
+    $sha = git -C $Root rev-parse --short=7 HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $sha) { return $null }
+    $dirty = git -C $Root status --porcelain 2>$null
+    if ($dirty) { return "$sha-dirty" }
+    "$sha"
+}
+
+# Body under '## v<Version>' up to the next '## ' heading, trimmed; $null when absent.
+function Get-ChangelogSection {
+    param([Parameter(Mandatory)][string]$Version, [string]$Root = $script:DefaultRoot)
+    $path = Join-Path $Root 'CHANGELOG.md'
+    if (-not (Test-Path $path)) { return $null }
+    $body = $null
+    foreach ($line in Get-Content $path) {
+        if ($null -eq $body) {
+            if ($line.TrimEnd() -eq "## v$Version") { $body = @() }
+        } elseif ($line -match '^## ') {
+            break
+        } else {
+            $body += $line
+        }
+    }
+    if ($null -eq $body) { return $null }
+    ($body -join "`n").Trim()
+}
+
+function Test-ReleaseTag {
+    param(
+        [Parameter(Mandatory)][string]$Tag,
+        [switch]$DryRun,
+        [string]$Root = $script:DefaultRoot
+    )
+    $errors = [System.Collections.Generic.List[string]]::new()
+    $track = $null
+    $version = $null
+    if ($Tag -match '^(windows|web)-v(\d+\.\d+\.\d+)$') {
+        $track = $Matches[1]
+        $version = $Matches[2]
+    } else {
+        $errors.Add('tag must be windows-vX.Y.Z or web-vX.Y.Z')
+    }
+
+    if ($version) {
+        $cargo = Get-CargoVersion -Root $Root
+        if ($cargo -ne $version) { $errors.Add("tag says $version, Cargo.toml says $cargo") }
+
+        $config = Get-ReleaseConfig -Root $Root
+        if (-not $config.tracks.$track) { $errors.Add("track '$track' is off in release.json") }
+
+        if (-not $DryRun) {
+            if ($null -eq (Get-ChangelogSection -Version $version -Root $Root)) {
+                $errors.Add("CHANGELOG.md has no '## v$version' section")
+            }
+            # Tagged commit: the tag if it exists, else HEAD (CI checks the tag out).
+            $commit = git -C $Root rev-parse --verify --quiet "$Tag^{commit}" 2>$null
+            if ($LASTEXITCODE -ne 0 -or -not $commit) { $commit = git -C $Root rev-parse HEAD 2>$null }
+            git -C $Root rev-parse --verify --quiet 'refs/remotes/origin/main' 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                $errors.Add('origin/main does not exist; cannot check that the tagged commit is on main')
+            } else {
+                git -C $Root merge-base --is-ancestor $commit origin/main 2>$null
+                if ($LASTEXITCODE -ne 0) { $errors.Add('tagged commit is not on origin/main') }
+            }
+        }
+    }
+
+    [pscustomobject]@{ Track = $track; Version = $version; Errors = $errors.ToArray() }
+}
+
+# Sets RELEASE_TRACK / RELEASE_COMMIT / RELEASE_NAME for this process. Never sets an empty value
+# (an empty option_env! value would show as "0.3.0 (, )" in the game).
+function Set-ReleaseBuildEnv {
+    param([Parameter(Mandatory)][string]$Track, [string]$Root = $script:DefaultRoot)
+    if ($Track -notin 'windows', 'web') { throw "track must be 'windows' or 'web', got '$Track'" }
+    $commit = Get-ReleaseCommit -Root $Root
+    if ([string]::IsNullOrWhiteSpace($commit)) { throw "cannot determine the git commit in $Root" }
+    $display = (Get-ReleaseConfig -Root $Root).displayName
+    if ([string]::IsNullOrWhiteSpace($display)) { throw 'release.json displayName is empty' }
+    $env:RELEASE_TRACK = $Track
+    $env:RELEASE_COMMIT = $commit
+    $env:RELEASE_NAME = $display
+}
+
+Export-ModuleMember -Function Get-ReleaseConfig, Get-CargoVersion, Get-BinaryName, Get-ReleaseCommit,
+    Get-ChangelogSection, Test-ReleaseTag, Set-ReleaseBuildEnv

@@ -1,0 +1,169 @@
+Import-Module (Join-Path $PSScriptRoot '..' 'ReleaseLib.psm1') -Force
+
+$fx = Join-Path $PSScriptRoot 'fixtures'
+$fxNoKey = Join-Path $fx 'nokey'
+$repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..' '..' '..')
+
+function New-TempDir([string]$Prefix) {
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) ($Prefix + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    $dir
+}
+
+function New-TempGitRepo {
+    $dir = New-TempDir 'rl-test-'
+    git -C $dir init -q 2>&1 | Out-Null
+    git -C $dir config user.name 'Test' | Out-Null
+    git -C $dir config user.email 'test@example.com' | Out-Null
+    git -C $dir config commit.gpgsign false | Out-Null
+    Set-Content -Path (Join-Path $dir 'a.txt') -Value 'one'
+    git -C $dir add -A | Out-Null
+    git -C $dir commit -q -m init 2>&1 | Out-Null
+    $dir
+}
+
+function Copy-Fixtures([string]$To) {
+    foreach ($f in 'Cargo.toml', 'CHANGELOG.md', 'release.json') {
+        Copy-Item (Join-Path $fx $f) $To
+    }
+}
+
+# --- Get-ReleaseConfig ---
+Test-Case 'Get-ReleaseConfig reads fixture' {
+    $c = Get-ReleaseConfig -Root $fx
+    Assert-Equal 'Bevy Skeleton' $c.displayName
+    Assert-Equal 'BevySkeleton' $c.archiveName
+    Assert-True $c.tracks.web
+}
+Test-Case 'Get-ReleaseConfig throws naming archiveName' {
+    Assert-Throws { Get-ReleaseConfig -Root $fxNoKey } 'archiveName'
+}
+Test-Case 'Get-ReleaseConfig reads the real repo release.json' {
+    Assert-Equal 'BevySkeleton' (Get-ReleaseConfig -Root $repoRoot).archiveName
+}
+
+# --- Get-CargoVersion / Get-BinaryName ---
+Test-Case 'Get-CargoVersion' {
+    Assert-Equal '0.3.0' (Get-CargoVersion -Root $fx)
+}
+Test-Case 'Get-BinaryName from cargo metadata' {
+    Assert-Equal 'bevy_skeleton' (Get-BinaryName -Root $repoRoot)
+}
+
+# --- Get-ChangelogSection ---
+Test-Case 'Get-ChangelogSection returns the two lines' {
+    $s = Get-ChangelogSection -Version '0.3.0' -Root $fx
+    Assert-Equal "- Added the thing.`n- Fixed the other thing." $s
+}
+Test-Case 'Get-ChangelogSection absent -> null' {
+    Assert-True ($null -eq (Get-ChangelogSection -Version '0.9.9' -Root $fx))
+}
+
+# --- Test-ReleaseTag ---
+Test-Case 'Test-ReleaseTag web-v0.3.0 dry run is clean' {
+    $r = Test-ReleaseTag -Tag 'web-v0.3.0' -DryRun -Root $fx
+    Assert-Equal 'web' $r.Track
+    Assert-Equal '0.3.0' $r.Version
+    Assert-Equal 0 @($r.Errors).Count
+}
+Test-Case 'Test-ReleaseTag version mismatch' {
+    $r = Test-ReleaseTag -Tag 'web-v0.3.1' -DryRun -Root $fx
+    Assert-True ($r.Errors -contains 'tag says 0.3.1, Cargo.toml says 0.3.0')
+}
+Test-Case 'Test-ReleaseTag bad format: mac-v0.3.0' {
+    $r = Test-ReleaseTag -Tag 'mac-v0.3.0' -DryRun -Root $fx
+    Assert-True ($r.Errors -contains 'tag must be windows-vX.Y.Z or web-vX.Y.Z')
+}
+Test-Case 'Test-ReleaseTag bad format: v0.3.0' {
+    $r = Test-ReleaseTag -Tag 'v0.3.0' -DryRun -Root $fx
+    Assert-True ($r.Errors -contains 'tag must be windows-vX.Y.Z or web-vX.Y.Z')
+}
+Test-Case 'Test-ReleaseTag track off' {
+    $tmp = New-TempDir 'rl-off-'
+    try {
+        Copy-Fixtures $tmp
+        $c = Get-Content (Join-Path $fx 'release.json') -Raw | ConvertFrom-Json
+        $c.tracks.web = $false
+        $c | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $tmp 'release.json')
+        $r = Test-ReleaseTag -Tag 'web-v0.3.0' -DryRun -Root $tmp
+        Assert-True ($r.Errors -contains "track 'web' is off in release.json")
+    } finally { Remove-Item $tmp -Recurse -Force }
+}
+Test-Case 'Test-ReleaseTag missing changelog section (not dry run)' {
+    $tmp = New-TempGitRepo
+    try {
+        Copy-Fixtures $tmp
+        (Get-Content (Join-Path $tmp 'Cargo.toml')) -replace 'version = "0.3.0"', 'version = "0.4.0"' |
+            Set-Content (Join-Path $tmp 'Cargo.toml')
+        $r = Test-ReleaseTag -Tag 'web-v0.4.0' -Root $tmp
+        Assert-True ($r.Errors -contains "CHANGELOG.md has no '## v0.4.0' section")
+    } finally { Remove-Item $tmp -Recurse -Force }
+}
+Test-Case 'Test-ReleaseTag not on main / main missing' {
+    $tmp = New-TempGitRepo
+    try {
+        Copy-Fixtures $tmp
+        git -C $tmp add -A 2>&1 | Out-Null
+        git -C $tmp commit -q -m files 2>&1 | Out-Null
+        # no origin/main at all -> error naming it
+        $r = Test-ReleaseTag -Tag 'web-v0.3.0' -Root $tmp
+        Assert-True (($r.Errors -join '|').Contains('origin/main'))
+        # origin/main exists but is an older commit -> not on main
+        git -C $tmp update-ref refs/remotes/origin/main HEAD~1
+        $r = Test-ReleaseTag -Tag 'web-v0.3.0' -Root $tmp
+        Assert-True ($r.Errors -contains 'tagged commit is not on origin/main')
+        # origin/main contains the commit -> clean
+        git -C $tmp update-ref refs/remotes/origin/main HEAD
+        $r = Test-ReleaseTag -Tag 'web-v0.3.0' -Root $tmp
+        Assert-Equal 0 @($r.Errors).Count
+    } finally { Remove-Item $tmp -Recurse -Force }
+}
+
+# --- Get-ReleaseCommit ---
+Test-Case 'Get-ReleaseCommit clean is 7 hex, dirty has suffix' {
+    $tmp = New-TempGitRepo
+    try {
+        $c = Get-ReleaseCommit -Root $tmp
+        Assert-True ($c -match '^[0-9a-f]{7}$') "clean commit was <$c>"
+        Set-Content (Join-Path $tmp 'a.txt') 'two'
+        $d = Get-ReleaseCommit -Root $tmp
+        Assert-True ($d -match '^[0-9a-f]{7}-dirty$') "dirty commit was <$d>"
+        Assert-Equal "$c-dirty" $d
+    } finally { Remove-Item $tmp -Recurse -Force }
+}
+
+# --- Set-ReleaseBuildEnv ---
+Test-Case 'Set-ReleaseBuildEnv sets the three vars' {
+    $tmp = New-TempGitRepo
+    $old = @{}
+    foreach ($n in 'RELEASE_TRACK', 'RELEASE_COMMIT', 'RELEASE_NAME') { $old[$n] = [Environment]::GetEnvironmentVariable($n) }
+    try {
+        Copy-Item (Join-Path $fx 'release.json') $tmp
+        Set-ReleaseBuildEnv -Track 'web' -Root $tmp
+        Assert-Equal 'web' $env:RELEASE_TRACK
+        Assert-Equal 'Bevy Skeleton' $env:RELEASE_NAME
+        Assert-True ($env:RELEASE_COMMIT -match '^[0-9a-f]{7}(-dirty)?$')
+    } finally {
+        foreach ($n in $old.Keys) { [Environment]::SetEnvironmentVariable($n, $old[$n]) }
+        Remove-Item $tmp -Recurse -Force
+    }
+}
+Test-Case 'Set-ReleaseBuildEnv rejects a bad track' {
+    Assert-Throws { Set-ReleaseBuildEnv -Track 'mac' -Root $fx } 'track'
+}
+Test-Case 'Set-ReleaseBuildEnv rejects an empty display name' {
+    $tmp = New-TempGitRepo
+    try {
+        $c = Get-Content (Join-Path $fx 'release.json') -Raw | ConvertFrom-Json
+        $c.displayName = ''
+        $c | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $tmp 'release.json')
+        Assert-Throws { Set-ReleaseBuildEnv -Track 'web' -Root $tmp } 'displayName'
+    } finally { Remove-Item $tmp -Recurse -Force }
+}
+Test-Case 'Set-ReleaseBuildEnv rejects an empty commit (no git repo)' {
+    $tmp = New-TempDir 'rl-nogit-'
+    try {
+        Copy-Item (Join-Path $fx 'release.json') $tmp
+        Assert-Throws { Set-ReleaseBuildEnv -Track 'web' -Root $tmp } 'commit'
+    } finally { Remove-Item $tmp -Recurse -Force }
+}
