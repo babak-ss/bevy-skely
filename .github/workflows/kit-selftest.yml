@@ -38,7 +38,7 @@ jobs:
     # Skeleton repo only: setup deletes this file in games, and a cloned game must not dry-run
     # two full packagings on every workflow change. The dependent calls skip with it.
     if: github.repository == 'babak-ss/bevy-skely'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:

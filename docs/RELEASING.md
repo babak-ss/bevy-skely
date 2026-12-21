@@ -29,7 +29,7 @@ feature/* --PR--> main --(release-prep PR: version + CHANGELOG)--> main
    tagged; only games made from it. Setup creates their `CHANGELOG.md`.)
 3. **`release.yml`** runs per tag: `verify` (tag version = `Cargo.toml`, changelog section, commit
    on `main`, track on in `release.json`), then the track job (Windows on `windows-latest`, web on
-   `ubuntu-latest`; both run the track's `package-*.ps1`), then a **draft** Release named after the
+   `ubuntu-24.04` (pinned: Playwright browser support); both run the track's `package-*.ps1`), then a **draft** Release named after the
    tag, notes = the changelog section, assets = the zip (web: also the cross-browser `report.json`,
    attached as `<archiveName>-<version>-web-check.json`; the screenshots stay in the workflow
    artifact `web-check`). The web zip carries `licenses/THIRD_PARTY_LICENSES.html`, linked from the page footer.
