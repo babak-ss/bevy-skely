@@ -5,3 +5,7 @@ edition = "2024"
 
 [dependencies]
 bevy = "0.19.1"
+
+[[bin]]
+name = "fixture_game"
+path = "main.rs"

@@ -38,8 +38,8 @@ Test-Case 'Get-ReleaseConfig reads fixture' {
 Test-Case 'Get-ReleaseConfig throws naming archiveName' {
     Assert-Throws { Get-ReleaseConfig -Root $fxNoKey } 'archiveName'
 }
-Test-Case 'Get-ReleaseConfig reads the real repo release.json' {
-    Assert-Equal 'BevySkeleton' (Get-ReleaseConfig -Root $repoRoot).archiveName
+Test-Case 'Get-ReleaseConfig accepts the real repo release.json' {
+    Assert-True (-not [string]::IsNullOrWhiteSpace((Get-ReleaseConfig -Root $repoRoot).archiveName))
 }
 
 # --- Get-CargoVersion / Get-BinaryName ---
@@ -47,7 +47,7 @@ Test-Case 'Get-CargoVersion' {
     Assert-Equal '0.3.0' (Get-CargoVersion -Root $fx)
 }
 Test-Case 'Get-BinaryName from cargo metadata' {
-    Assert-Equal 'bevy_skeleton' (Get-BinaryName -Root $repoRoot)
+    Assert-Equal 'fixture_game' (Get-BinaryName -Root $fx)
 }
 
 # --- Get-ChangelogSection ---
@@ -99,24 +99,52 @@ Test-Case 'Test-ReleaseTag missing changelog section (not dry run)' {
         Assert-True ($r.Errors -contains "CHANGELOG.md has no '## v0.4.0' section")
     } finally { Remove-Item $tmp -Recurse -Force }
 }
-Test-Case 'Test-ReleaseTag not on main / main missing' {
+Test-Case 'Test-ReleaseTag origin/main missing is an error naming it' {
     $tmp = New-TempGitRepo
     try {
         Copy-Fixtures $tmp
         git -C $tmp add -A 2>&1 | Out-Null
         git -C $tmp commit -q -m files 2>&1 | Out-Null
-        # no origin/main at all -> error naming it
+        git -C $tmp tag -a web-v0.3.0 -m rel
         $r = Test-ReleaseTag -Tag 'web-v0.3.0' -Root $tmp
         Assert-True (($r.Errors -join '|').Contains('origin/main'))
-        # origin/main exists but is an older commit -> not on main
-        git -C $tmp update-ref refs/remotes/origin/main HEAD~1
+    } finally { Remove-Item $tmp -Recurse -Force }
+}
+Test-Case 'Test-ReleaseTag resolves a real annotated tag on an older commit' {
+    $tmp = New-TempGitRepo
+    try {
+        Copy-Fixtures $tmp
+        git -C $tmp add -A 2>&1 | Out-Null
+        git -C $tmp commit -q -m files 2>&1 | Out-Null
+        git -C $tmp tag -a web-v0.3.0 -m rel          # tag on the older commit
+        Set-Content (Join-Path $tmp 'a.txt') 'later'
+        git -C $tmp commit -q -am later 2>&1 | Out-Null  # HEAD moves on; HEAD != tag
+        # origin/main = the commit before the tag: tagged commit NOT on it
+        git -C $tmp update-ref refs/remotes/origin/main 'web-v0.3.0~1'
         $r = Test-ReleaseTag -Tag 'web-v0.3.0' -Root $tmp
         Assert-True ($r.Errors -contains 'tagged commit is not on origin/main')
-        # origin/main contains the commit -> clean
-        git -C $tmp update-ref refs/remotes/origin/main HEAD
+        # origin/main = the tag commit (HEAD is ahead of it): tagged commit IS on it
+        git -C $tmp update-ref refs/remotes/origin/main 'web-v0.3.0^{commit}'
         $r = Test-ReleaseTag -Tag 'web-v0.3.0' -Root $tmp
         Assert-Equal 0 @($r.Errors).Count
     } finally { Remove-Item $tmp -Recurse -Force }
+}
+Test-Case 'Test-ReleaseTag nonexistent tag: error unless dry run' {
+    $tmp = New-TempGitRepo
+    try {
+        Copy-Fixtures $tmp
+        git -C $tmp add -A 2>&1 | Out-Null
+        git -C $tmp commit -q -m files 2>&1 | Out-Null
+        git -C $tmp update-ref refs/remotes/origin/main HEAD
+        $r = Test-ReleaseTag -Tag 'web-v0.3.0' -Root $tmp
+        Assert-True ($r.Errors -contains "tag 'web-v0.3.0' does not exist")
+        $r = Test-ReleaseTag -Tag 'web-v0.3.0' -DryRun -Root $tmp
+        Assert-Equal 0 @($r.Errors).Count
+    } finally { Remove-Item $tmp -Recurse -Force }
+}
+Test-Case 'Test-ReleaseTag is case sensitive' {
+    $r = Test-ReleaseTag -Tag 'WEB-v0.3.0' -DryRun -Root $fx
+    Assert-True ($r.Errors -contains 'tag must be windows-vX.Y.Z or web-vX.Y.Z')
 }
 
 # --- Get-ReleaseCommit ---
@@ -166,4 +194,29 @@ Test-Case 'Set-ReleaseBuildEnv rejects an empty commit (no git repo)' {
         Copy-Item (Join-Path $fx 'release.json') $tmp
         Assert-Throws { Set-ReleaseBuildEnv -Track 'web' -Root $tmp } 'commit'
     } finally { Remove-Item $tmp -Recurse -Force }
+}
+
+# --- Get-ReleaseConfig validation ---
+function New-ConfigDir([scriptblock]$Mutate) {
+    $tmp = New-TempDir 'rl-cfg-'
+    $c = Get-Content (Join-Path $fx 'release.json') -Raw | ConvertFrom-Json
+    & $Mutate $c
+    $c | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $tmp 'release.json')
+    $tmp
+}
+Test-Case 'Get-ReleaseConfig rejects non-boolean tracks.web' {
+    $tmp = New-ConfigDir { param($c) $c.tracks.web = 'yes' }
+    try { Assert-Throws { Get-ReleaseConfig -Root $tmp } 'tracks.web' } finally { Remove-Item $tmp -Recurse -Force }
+}
+Test-Case 'Get-ReleaseConfig rejects non-boolean tracks.windows' {
+    $tmp = New-ConfigDir { param($c) $c.tracks.windows = 1 }
+    try { Assert-Throws { Get-ReleaseConfig -Root $tmp } 'tracks.windows' } finally { Remove-Item $tmp -Recurse -Force }
+}
+Test-Case 'Get-ReleaseConfig rejects empty displayName' {
+    $tmp = New-ConfigDir { param($c) $c.displayName = '' }
+    try { Assert-Throws { Get-ReleaseConfig -Root $tmp } 'displayName' } finally { Remove-Item $tmp -Recurse -Force }
+}
+Test-Case 'Get-ReleaseConfig rejects empty archiveName' {
+    $tmp = New-ConfigDir { param($c) $c.archiveName = '  ' }
+    try { Assert-Throws { Get-ReleaseConfig -Root $tmp } 'archiveName' } finally { Remove-Item $tmp -Recurse -Force }
 }

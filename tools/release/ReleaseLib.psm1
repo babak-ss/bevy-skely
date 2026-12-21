@@ -10,12 +10,17 @@ function Get-ReleaseConfig {
     $c = Get-Content $path -Raw | ConvertFrom-Json
     foreach ($key in 'displayName', 'archiveName') {
         if ($null -eq $c.PSObject.Properties[$key]) { throw "release.json is missing '$key'" }
+        $v = $c.$key
+        if ($v -isnot [string] -or [string]::IsNullOrWhiteSpace($v)) {
+            throw "release.json '$key' must be a non-empty string"
+        }
     }
     $tracks = $c.PSObject.Properties['tracks']
     foreach ($t in 'windows', 'web') {
         if ($null -eq $tracks -or $null -eq $tracks.Value.PSObject.Properties[$t]) {
             throw "release.json is missing 'tracks.$t'"
         }
+        if ($tracks.Value.$t -isnot [bool]) { throw "release.json 'tracks.$t' must be true or false" }
     }
     $c
 }
@@ -77,7 +82,7 @@ function Test-ReleaseTag {
     $errors = [System.Collections.Generic.List[string]]::new()
     $track = $null
     $version = $null
-    if ($Tag -match '^(windows|web)-v(\d+\.\d+\.\d+)$') {
+    if ($Tag -cmatch '^(windows|web)-v(\d+\.\d+\.\d+)$') {
         $track = $Matches[1]
         $version = $Matches[2]
     } else {
@@ -95,13 +100,16 @@ function Test-ReleaseTag {
             if ($null -eq (Get-ChangelogSection -Version $version -Root $Root)) {
                 $errors.Add("CHANGELOG.md has no '## v$version' section")
             }
-            # Tagged commit: the tag if it exists, else HEAD (CI checks the tag out).
+            # Tagged commit: the real tag; a missing tag is an error (dry run falls back to HEAD below).
             $commit = git -C $Root rev-parse --verify --quiet "$Tag^{commit}" 2>$null
-            if ($LASTEXITCODE -ne 0 -or -not $commit) { $commit = git -C $Root rev-parse HEAD 2>$null }
+            if ($LASTEXITCODE -ne 0 -or -not $commit) {
+                $commit = $null
+                $errors.Add("tag '$Tag' does not exist")
+            }
             git -C $Root rev-parse --verify --quiet 'refs/remotes/origin/main' 2>$null | Out-Null
             if ($LASTEXITCODE -ne 0) {
                 $errors.Add('origin/main does not exist; cannot check that the tagged commit is on main')
-            } else {
+            } elseif ($commit) {
                 git -C $Root merge-base --is-ancestor $commit origin/main 2>$null
                 if ($LASTEXITCODE -ne 0) { $errors.Add('tagged commit is not on origin/main') }
             }
@@ -115,7 +123,7 @@ function Test-ReleaseTag {
 # (an empty option_env! value would show as "0.3.0 (, )" in the game).
 function Set-ReleaseBuildEnv {
     param([Parameter(Mandatory)][string]$Track, [string]$Root = $script:DefaultRoot)
-    if ($Track -notin 'windows', 'web') { throw "track must be 'windows' or 'web', got '$Track'" }
+    if ($Track -cnotin 'windows', 'web') { throw "track must be 'windows' or 'web', got '$Track'" }
     $commit = Get-ReleaseCommit -Root $Root
     if ([string]::IsNullOrWhiteSpace($commit)) { throw "cannot determine the git commit in $Root" }
     $display = (Get-ReleaseConfig -Root $Root).displayName
