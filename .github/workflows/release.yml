@@ -1,0 +1,127 @@
+name: release
+
+# A tag windows-vX.Y.Z / web-vX.Y.Z verifies, packages and makes a DRAFT GitHub Release.
+# A person checks it, then runs publish.yml. Also callable (kit-selftest.yml) as a dry run.
+on:
+  push:
+    tags: ['windows-v*', 'web-v*']
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, windows-vX.Y.Z or web-vX.Y.Z
+        type: string
+        required: true
+      dry_run:
+        description: Verify and package only; do not create the draft Release
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      track: ${{ steps.tag.outputs.track }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify tag
+        id: tag
+        shell: pwsh
+        env:
+          DRY_RUN: ${{ inputs.dry_run == true }}
+        run: |
+          Import-Module ./tools/release/ReleaseLib.psm1 -Force
+          $r = if ($env:DRY_RUN -eq 'true') { Test-ReleaseTag -Tag $env:TAG -DryRun } else { Test-ReleaseTag -Tag $env:TAG }
+          if ($r.Errors.Count -gt 0) {
+            foreach ($e in $r.Errors) { Write-Host "::error::$e" }
+            exit 1
+          }
+          "track=$($r.Track)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$($r.Version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+  windows:
+    needs: verify
+    if: needs.verify.outputs.track == 'windows'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Package (no smoke run on the CI runner)
+        shell: pwsh
+        run: pwsh tools/release/package-windows.ps1 -SmokeSeconds 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: dist/*-windows.zip
+          if-no-files-found: error
+
+  web:
+    needs: verify
+    if: needs.verify.outputs.track == 'web'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages (Bevy build, Binaryen for wasm-opt)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config binaryen
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Package
+        shell: pwsh
+        run: pwsh tools/release/package-web.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-zip
+          path: dist/*-web.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-check
+          path: dist/web-check
+          if-no-files-found: warn
+
+  draft:
+    needs: [verify, windows, web]
+    if: >-
+      ${{ !cancelled() && inputs.dry_run != true
+      && needs.verify.result == 'success'
+      && contains(fromJSON('["success","skipped"]'), needs.windows.result)
+      && contains(fromJSON('["success","skipped"]'), needs.web.result) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-zip'
+          path: artifacts
+          merge-multiple: true
+      - name: Create or refresh the draft Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          Import-Module ./tools/release/ReleaseLib.psm1 -Force
+          $notes = Get-ChangelogSection -Version $env:VERSION
+          if ([string]::IsNullOrWhiteSpace($notes)) { throw "CHANGELOG.md has no body under '## v$($env:VERSION)'" }
+          $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -Path $notesFile -Value $notes
+          $assets = @(Get-ChildItem artifacts -Filter '*.zip' -File | ForEach-Object { $_.FullName })
+          if ($assets.Count -eq 0) { throw 'no zip artifact was downloaded' }
+          Publish-Draft -Tag $env:TAG -Assets $assets -NotesFile $notesFile
+          Write-Host "Draft Release $($env:TAG) is ready; check it, then run the publish workflow."

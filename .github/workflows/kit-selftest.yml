@@ -1,0 +1,61 @@
+name: kit-selftest
+
+# Dry-runs both release tracks (verify + package, no draft Release) whenever the release
+# machinery changes, so a broken workflow shows up in the PR, not at the first real tag.
+on:
+  pull_request:
+    paths:
+      - 'tools/release/**'
+      - 'release.json'
+      - '.github/workflows/**'
+      - 'src/main.rs'
+      - 'src/build_info.rs'
+      - 'web/**'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/release/**'
+      - 'release.json'
+      - '.github/workflows/**'
+      - 'src/main.rs'
+      - 'src/build_info.rs'
+      - 'web/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kit-selftest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: pwsh
+        run: |
+          Import-Module ./tools/release/ReleaseLib.psm1 -Force
+          "version=$(Get-CargoVersion)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+  windows:
+    needs: version
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: windows-v${{ needs.version.outputs.version }}
+      dry_run: true
+
+  web:
+    needs: version
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: web-v${{ needs.version.outputs.version }}
+      dry_run: true

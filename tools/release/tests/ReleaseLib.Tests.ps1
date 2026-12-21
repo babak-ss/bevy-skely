@@ -307,3 +307,55 @@ Test-Case 'Expand-CheckSteps pins version, commit, name; output stays valid JSON
     Assert-True (-not $re.IsMatch('A+B "C" 0x1y0 (web, abc1234-dirty)')) 'dot not escaped'
     Assert-True ($j[1].until -ceq 'document.title.includes("0\.1\.0")') $j[1].until
 }
+
+# --- Publish-Draft / Publish-Release (fake gh) ---
+# Fake gh: records every call in $global:GhCalls; `release view` answers from $global:GhState
+# ('none' -> exit 1, 'draft' / 'public' -> {"isDraft":...}); everything else succeeds.
+function Use-FakeGh([string]$State) {
+    $global:GhCalls = [System.Collections.Generic.List[string]]::new()
+    $global:GhState = $State
+    $fake = {
+        $global:GhCalls.Add($args -join ' ')
+        $global:LASTEXITCODE = 0
+        if ($args[0] -eq 'release' -and $args[1] -eq 'view') {
+            if ($global:GhState -eq 'none') { $global:LASTEXITCODE = 1; return 'release not found' }
+            return ('{{"isDraft":{0}}}' -f ($(if ($global:GhState -eq 'draft') { 'true' } else { 'false' })))
+        }
+    }
+    & (Get-Module ReleaseLib) { param($b) $script:Gh = $b } $fake
+}
+
+Test-Case 'Publish-Draft: no Release -> gh release create --draft with title and notes file' {
+    Use-FakeGh 'none'
+    Publish-Draft -Tag 'web-v1.2.3' -Assets 'a.zip', 'b.zip' -NotesFile 'notes.md'
+    $create = @($global:GhCalls | Where-Object { $_ -like 'release create*' })
+    Assert-Equal 1 $create.Count
+    Assert-Equal 'release create web-v1.2.3 a.zip b.zip --draft --title web-v1.2.3 --notes-file notes.md' $create[0]
+}
+Test-Case 'Publish-Draft: draft exists -> upload --clobber + edit --notes-file, no create' {
+    Use-FakeGh 'draft'
+    Publish-Draft -Tag 'web-v1.2.3' -Assets 'a.zip' -NotesFile 'notes.md'
+    Assert-True ($global:GhCalls -contains 'release upload web-v1.2.3 a.zip --clobber') ($global:GhCalls -join ' | ')
+    Assert-True ($global:GhCalls -contains 'release edit web-v1.2.3 --notes-file notes.md') ($global:GhCalls -join ' | ')
+    Assert-Equal 0 @($global:GhCalls | Where-Object { $_ -like 'release create*' }).Count
+}
+Test-Case 'Publish-Draft: public Release -> throws, touches nothing' {
+    Use-FakeGh 'public'
+    Assert-Throws { Publish-Draft -Tag 'web-v1.2.3' -Assets 'a.zip' -NotesFile 'n.md' } 'release web-v1.2.3 is already public; bump the version'
+    Assert-Equal 0 @($global:GhCalls | Where-Object { $_ -notlike 'release view*' }).Count
+}
+Test-Case 'Publish-Release: missing Release -> throws, no edit' {
+    Use-FakeGh 'none'
+    Assert-Throws { Publish-Release -Tag 'web-v1.2.3' } 'does not exist'
+    Assert-Equal 0 @($global:GhCalls | Where-Object { $_ -like 'release edit*' }).Count
+}
+Test-Case 'Publish-Release: draft -> gh release edit --draft=false' {
+    Use-FakeGh 'draft'
+    Publish-Release -Tag 'web-v1.2.3'
+    Assert-True ($global:GhCalls -contains 'release edit web-v1.2.3 --draft=false') ($global:GhCalls -join ' | ')
+}
+Test-Case 'Publish-Release: already public -> ok (rerun for itch.io), still sets --draft=false' {
+    Use-FakeGh 'public'
+    Publish-Release -Tag 'web-v1.2.3'
+    Assert-True ($global:GhCalls -contains 'release edit web-v1.2.3 --draft=false') ($global:GhCalls -join ' | ')
+}

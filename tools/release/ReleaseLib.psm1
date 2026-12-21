@@ -215,6 +215,48 @@ function Expand-CheckSteps {
     $Text
 }
 
+# gh goes through this scriptblock so tests can swap in a fake.
+$script:Gh = { gh @args }
+
+# 'none' (no Release for the tag), 'draft' or 'public'. `gh release view` exits non-zero when it does not exist.
+function Get-ReleaseState {
+    param([Parameter(Mandatory)][string]$Tag)
+    $out = & $script:Gh release view $Tag --json isDraft 2>&1
+    if ($LASTEXITCODE -ne 0) { return 'none' }
+    if (($out | Out-String | ConvertFrom-Json).isDraft) { 'draft' } else { 'public' }
+}
+
+# Creates the draft Release for $Tag, or refreshes an existing draft (assets overwritten, notes replaced).
+# A public Release is never touched: bump the version instead.
+function Publish-Draft {
+    param(
+        [Parameter(Mandatory)][string]$Tag,
+        [Parameter(Mandatory)][string[]]$Assets,
+        [Parameter(Mandatory)][string]$NotesFile
+    )
+    switch (Get-ReleaseState -Tag $Tag) {
+        'public' { throw "release $Tag is already public; bump the version" }
+        'none' {
+            & $script:Gh release create $Tag @Assets --draft --title $Tag --notes-file $NotesFile
+            if ($LASTEXITCODE -ne 0) { throw "gh release create $Tag failed" }
+        }
+        'draft' {
+            & $script:Gh release upload $Tag @Assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload $Tag failed" }
+            & $script:Gh release edit $Tag --notes-file $NotesFile
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit $Tag failed" }
+        }
+    }
+}
+
+# Makes the Release public. Allowed on a draft, and on an already-public one (so a failed itch.io push can be re-run).
+function Publish-Release {
+    param([Parameter(Mandatory)][string]$Tag)
+    if ((Get-ReleaseState -Tag $Tag) -eq 'none') { throw "release $Tag does not exist; run the release workflow first" }
+    & $script:Gh release edit $Tag --draft=false
+    if ($LASTEXITCODE -ne 0) { throw "gh release edit $Tag --draft=false failed" }
+}
+
 Export-ModuleMember -Function Get-ReleaseConfig, Get-CargoVersion, Get-BinaryName, Get-ReleaseCommit,
     Get-ChangelogSection, Test-ReleaseTag, Set-ReleaseBuildEnv, Get-StageAssetsCopy,
-    Get-WasmBindgenVersion, Get-BinaryStringProblems, Invoke-NativeGate, Test-DevCratesAbsent, Expand-CheckSteps
+    Get-WasmBindgenVersion, Get-BinaryStringProblems, Invoke-NativeGate, Test-DevCratesAbsent, Expand-CheckSteps, Publish-Draft, Publish-Release
