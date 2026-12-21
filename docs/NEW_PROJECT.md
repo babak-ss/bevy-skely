@@ -26,7 +26,14 @@ CLAUDE.md         "@AGENTS.md" so Claude Code loads the same rules
 src/main.rs       App, DefaultPlugins (1280x720 window), AppPlugin, DevPlugin (cfg dev)
 src/app.rs        AppPlugin: register application plugins here
 src/dev/mod.rs    DevPlugin: BrpExtrasPlugin (+ optional agent-feedback)
+src/build_info.rs BuildInfoPlugin: version shown in log, title, corner label
 assets/
+release.json      per-game release config (names, tracks on/off, budgets)
+tools/release/    package-windows.ps1, package-web.ps1, helpers
+web/              index.html shell + cross-browser-steps.json (web track)
+.claude/skills/   release, windows-release, bevy-web-release
+.github/workflows/ ci, release, publish
+docs/RELEASING.md release flow for a person
 ```
 Add folders (`src/<feature>/`, `tests/`, `examples/`) only when needed.
 
