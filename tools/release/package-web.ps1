@@ -7,7 +7,8 @@
   Fails (exit 1, "FAIL: <reason>") on any check it cannot pass. On success the last line is "zip: <path>".
 
   1. Native gate (fmt, clippy, tests) + wasm32 check and clippy without dev features.
-  2. cargo build --profile web-release --target wasm32-unknown-unknown --no-default-features (RELEASE_* env set).
+  2. Tools: wasm-bindgen CLI (installed when missing or wrong version), node/npm.
+  2b. cargo build --profile web-release --target wasm32-unknown-unknown --no-default-features (RELEASE_* env set).
   3. wasm-bindgen (CLI version must equal the wasm-bindgen in Cargo.lock) -> <stage>/build/app.js + app_bg.wasm.
   4. wasm-opt -Oz in place when Binaryen is on PATH.
   5. The wasm must hold the build's commit and name, and none of the devMarkers.
@@ -59,8 +60,29 @@ try {
     cargo clippy --target $target --no-default-features -- -D warnings
     if ($LASTEXITCODE -ne 0) { Fail 'cargo clippy (wasm32) failed' }
     Ok 'fmt, clippy, tests, wasm32 check and clippy'
+    $leaks = @(Test-DevCratesAbsent -Target $target)
+    if ($leaks) { Fail $leaks[0] }
+    Ok 'dev crates absent from the shipping dependency graph'
 
-    # 2. Shipping build.
+    # 2. Tools first, so a missing one is installed or reported before the long build. wasm-bindgen must match Cargo.lock.
+    $have = ''
+    if (Get-Command wasm-bindgen -ErrorAction SilentlyContinue) {
+        $have = (wasm-bindgen --version 2>$null) -replace '^wasm-bindgen\s+', ''
+    }
+    if ($have -ne $bindgenVersion) {
+        Write-Host "wasm-bindgen CLI is '$have', need $bindgenVersion; installing..."
+        cargo install wasm-bindgen-cli --version $bindgenVersion --locked
+        if ($LASTEXITCODE -ne 0) { Fail "cargo install wasm-bindgen-cli $bindgenVersion failed" }
+    }
+    Ok "wasm-bindgen CLI $bindgenVersion"
+    if ($crossBrowser) {
+        foreach ($tool in 'node', 'npm', 'npx') {
+            if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { Fail "$tool not found on PATH (needed for the cross-browser check)" }
+        }
+    }
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Fail 'node not found on PATH (needed for wasm-size.cjs)' }
+
+    # 2b. Shipping build.
     try { Set-ReleaseBuildEnv -Track web -Root $root } catch { Fail $_.Exception.Message }
     cargo build --profile web-release --target $target --no-default-features
     if ($LASTEXITCODE -ne 0) { Fail 'cargo build --profile web-release failed' }
@@ -68,13 +90,6 @@ try {
     if (-not (Test-Path $wasmIn)) { Fail "built wasm not found at $wasmIn" }
     Ok "built $wasmIn"
 
-    # 3. wasm-bindgen, same version as the library in Cargo.lock.
-    $have = (wasm-bindgen --version 2>$null) -replace '^wasm-bindgen\s+', ''
-    if ($LASTEXITCODE -ne 0 -or $have -ne $bindgenVersion) {
-        Write-Host "wasm-bindgen CLI is '$have', need $bindgenVersion; installing..."
-        cargo install wasm-bindgen-cli --version $bindgenVersion --locked
-        if ($LASTEXITCODE -ne 0) { Fail "cargo install wasm-bindgen-cli $bindgenVersion failed" }
-    }
     if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
     if (Test-Path $zip) { Remove-Item -Force $zip }
     New-Item -ItemType Directory -Force (Join-Path $stage 'build') | Out-Null

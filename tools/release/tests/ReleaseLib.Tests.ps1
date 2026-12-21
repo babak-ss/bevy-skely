@@ -289,3 +289,11 @@ Test-Case 'Get-BinaryStringProblems reports missing and forbidden strings (UTF-8
         Assert-True ($p[1] -like "*dev marker 'bevy_remote'*") $p[1]
     } finally { Remove-Item $tmp -Recurse -Force }
 }
+Test-Case 'Test-DevCratesAbsent: reports a crate that is in the graph, ignores one that is not' {
+    $p = @(Test-DevCratesAbsent -Target 'x86_64-pc-windows-msvc' -Crates 'bevy_ecs', 'no_such_crate_zz')
+    Assert-Equal 1 $p.Count
+    Assert-True ($p[0] -like 'bevy_ecs is in the*') $p[0]
+}
+Test-Case 'Test-DevCratesAbsent: shipping graph of the skeleton is clean' {
+    Assert-Equal 0 @(Test-DevCratesAbsent -Target 'wasm32-unknown-unknown').Count
+}

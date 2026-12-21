@@ -55,10 +55,8 @@ try {
     Ok 'fmt, clippy, tests'
 
     # 2. Dev tooling must not be in the shipping dependency graph.
-    foreach ($crate in 'bevy_remote', 'bevy_brp_extras', 'bevy-agent-feedback-plugin') {
-        $out = cargo tree --no-default-features -e normal --target $target -i $crate 2>&1
-        if ($LASTEXITCODE -eq 0) { Fail "$crate is in the --no-default-features dependency graph:`n$out" }
-    }
+    $leaks = @(Test-DevCratesAbsent -Target $target)
+    if ($leaks) { Fail $leaks[0] }
     Ok 'dev crates absent from the shipping dependency graph'
 
     # 3. No console window in shipping builds.

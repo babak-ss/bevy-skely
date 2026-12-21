@@ -192,6 +192,15 @@ function Invoke-NativeGate {
     if ($LASTEXITCODE -ne 0) { throw 'cargo test failed' }
 }
 
+# Dev-tooling crates that must not be in the shipping dependency graph for -Target. Returns problem strings.
+function Test-DevCratesAbsent {
+    param([Parameter(Mandatory)][string]$Target, [string[]]$Crates = @('bevy_remote', 'bevy_brp_extras', 'bevy-agent-feedback-plugin'))
+    foreach ($crate in $Crates) {
+        $out = cargo tree --no-default-features -e normal --target $Target -i $crate 2>&1
+        if ($LASTEXITCODE -eq 0) { "$crate is in the --no-default-features dependency graph:`n$out" }
+    }
+}
+
 Export-ModuleMember -Function Get-ReleaseConfig, Get-CargoVersion, Get-BinaryName, Get-ReleaseCommit,
     Get-ChangelogSection, Test-ReleaseTag, Set-ReleaseBuildEnv, Get-StageAssetsCopy,
-    Get-WasmBindgenVersion, Get-BinaryStringProblems, Invoke-NativeGate
+    Get-WasmBindgenVersion, Get-BinaryStringProblems, Invoke-NativeGate, Test-DevCratesAbsent

@@ -206,6 +206,7 @@ async function run(engine, dpr) {
         await page.waitForTimeout(500);
         r.probes.contextLoss = lost === "lost" ? await page.evaluate(STATE) : lost;
       }
+      else throw new Error(`unknown step ${JSON.stringify(s)}`);
     }
   } catch (e) {
     r.errors.push(`run: ${e.message.split("\n")[0]}`);

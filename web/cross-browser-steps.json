@@ -1,6 +1,7 @@
 [
   { "frames": 30 },
   { "expectLog": "Bevy Skeleton \\d+\\.\\d+\\.\\d+ \\(web, [0-9a-f]{7}" },
+  { "until": "/\\d+\\.\\d+\\.\\d+/.test(document.title)", "timeout": 5000 },
   { "probe": "title", "eval": "document.title" },
   { "shot": "start" },
   { "loseContext": true }
