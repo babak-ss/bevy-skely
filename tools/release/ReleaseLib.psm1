@@ -201,6 +201,20 @@ function Test-DevCratesAbsent {
     }
 }
 
+# Fills @@VERSION@@, @@COMMIT@@, @@DISPLAY_NAME@@ in a cross-browser steps file with regex-escaped,
+# JSON-escaped values, so the checker pins the session to this exact release.
+function Expand-CheckSteps {
+    param([Parameter(Mandatory)][string]$Text, [Parameter(Mandatory)][string]$Version,
+          [Parameter(Mandatory)][string]$Commit, [Parameter(Mandatory)][string]$DisplayName)
+    $values = [ordered]@{ VERSION = $Version; COMMIT = $Commit; DISPLAY_NAME = $DisplayName }
+    foreach ($key in $values.Keys) {
+        $quoted = ConvertTo-Json ([regex]::Escape($values[$key])) -Compress
+        $json = $quoted.Substring(1, $quoted.Length - 2)
+        $Text = $Text.Replace("@@$key@@", $json)
+    }
+    $Text
+}
+
 Export-ModuleMember -Function Get-ReleaseConfig, Get-CargoVersion, Get-BinaryName, Get-ReleaseCommit,
     Get-ChangelogSection, Test-ReleaseTag, Set-ReleaseBuildEnv, Get-StageAssetsCopy,
-    Get-WasmBindgenVersion, Get-BinaryStringProblems, Invoke-NativeGate, Test-DevCratesAbsent
+    Get-WasmBindgenVersion, Get-BinaryStringProblems, Invoke-NativeGate, Test-DevCratesAbsent, Expand-CheckSteps

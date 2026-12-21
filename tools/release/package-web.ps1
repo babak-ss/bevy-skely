@@ -149,8 +149,16 @@ try {
             npx @install chromium firefox webkit
             if ($LASTEXITCODE -ne 0) { Fail 'playwright install failed' }
             if (Test-Path $checkDir) { Remove-Item -Recurse -Force $checkDir }
-            node (Join-Path $here 'cross-browser-check.mjs') $stage --steps (Join-Path $root 'web/cross-browser-steps.json') --out $checkDir --dpr 1,2
-            if ($LASTEXITCODE -ne 0) { Fail "cross-browser check failed; see $checkDir" }
+            # Pin the session to this release: @@VERSION@@, @@COMMIT@@, @@DISPLAY_NAME@@ become regex-escaped, JSON-escaped values.
+            $steps = Join-Path $dist 'web-check-steps.json'
+            $stepsText = Get-Content (Join-Path $root 'web/cross-browser-steps.json') -Raw -Encoding UTF8
+            $stepsText = Expand-CheckSteps -Text $stepsText -Version $version -Commit $env:RELEASE_COMMIT -DisplayName $config.displayName
+            Set-Content $steps $stepsText -Encoding UTF8 -NoNewline
+            try {
+                node (Join-Path $here 'cross-browser-check.mjs') $stage --steps $steps --out $checkDir --dpr 1,2
+                $code = $LASTEXITCODE
+            } finally { Remove-Item $steps -Force -ErrorAction SilentlyContinue }
+            if ($code -ne 0) { Fail "cross-browser check failed; see $checkDir" }
         } finally { Pop-Location }
         Ok "cross-browser check passed ($checkDir)"
     } else {

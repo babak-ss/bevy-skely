@@ -186,25 +186,27 @@ async function run(engine, dpr) {
     const at = ([x, y]) => [box.x + x, box.y + y];
 
     for (const s of steps) {
-      if (s.key) await page.keyboard.press(s.key);
-      else if (s.click) { const [x, y] = at(s.click); await page.mouse.click(x, y, { button: s.button ?? "left" }); }
-      else if (s.move) { const [x, y] = at(s.move); await page.mouse.move(x, y); }
-      else if (s.wheel) { if (s.at) { const [x, y] = at(s.at); await page.mouse.move(x, y); } await page.mouse.wheel(s.wheel[0], s.wheel[1]); }
-      else if (s.wait) await page.waitForTimeout(s.wait);
-      else if (s.until) await page.waitForFunction(s.until, null, { timeout: s.timeout ?? 30000 });
-      else if (s.frames) await page.evaluate((n) => new Promise((res) => { let i = 0; const f = () => (++i >= n ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); }), s.frames);
-      else if (s.shot) { const p = join(dir, `${s.shot}.png`); await page.screenshot({ path: p }); r.shots.push(p); }
-      else if (s.probe) r.probes[s.probe] = await page.evaluate(s.eval);
-      else if (s.expectLog) {
+      if ("key" in s) await page.keyboard.press(s.key);
+      else if ("click" in s) { const [x, y] = at(s.click); await page.mouse.click(x, y, { button: s.button ?? "left" }); }
+      else if ("move" in s) { const [x, y] = at(s.move); await page.mouse.move(x, y); }
+      else if ("wheel" in s) { if (s.at) { const [x, y] = at(s.at); await page.mouse.move(x, y); } await page.mouse.wheel(s.wheel[0], s.wheel[1]); }
+      else if ("wait" in s) await page.waitForTimeout(s.wait);
+      else if ("until" in s) await page.waitForFunction(s.until, null, { timeout: s.timeout ?? 30000 });
+      else if ("frames" in s) await page.evaluate((n) => new Promise((res) => { let i = 0; const f = () => (++i >= n ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); }), s.frames);
+      else if ("shot" in s) { const p = join(dir, `${s.shot}.png`); await page.screenshot({ path: p }); r.shots.push(p); }
+      else if ("probe" in s) r.probes[s.probe] = await page.evaluate(s.eval);
+      else if ("expectLog" in s) {
         const re = new RegExp(s.expectLog);
         if (!r.logs.some((l) => re.test(l))) r.errors.push(`expectLog: no console message matches /${s.expectLog}/`);
       }
-      else if (s.reload) { await page.reload(); await waitReady(page); await clickPlay(page); }
-      else if (s.loseContext) {
+      else if ("reload" in s) { if (s.reload) { await page.reload(); await waitReady(page); await clickPlay(page); } }
+      else if ("loseContext" in s) {
+        if (s.loseContext) {
         const lost = await page.evaluate(`(() => { const gl = document.querySelector("canvas").getContext("webgl2");
           const ext = gl && gl.getExtension("WEBGL_lose_context"); if (!ext) return "no WEBGL_lose_context"; ext.loseContext(); return "lost"; })()`);
         await page.waitForTimeout(500);
         r.probes.contextLoss = lost === "lost" ? await page.evaluate(STATE) : lost;
+        }
       }
       else throw new Error(`unknown step ${JSON.stringify(s)}`);
     }

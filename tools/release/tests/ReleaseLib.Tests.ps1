@@ -297,3 +297,13 @@ Test-Case 'Test-DevCratesAbsent: reports a crate that is in the graph, ignores o
 Test-Case 'Test-DevCratesAbsent: shipping graph of the skeleton is clean' {
     Assert-Equal 0 @(Test-DevCratesAbsent -Target 'wasm32-unknown-unknown').Count
 }
+Test-Case 'Expand-CheckSteps pins version, commit, name; output stays valid JSON; regex metachars escaped' {
+    $t = '[{"expectLog":"@@DISPLAY_NAME@@ @@VERSION@@ \\(web, @@COMMIT@@\\)"},{"until":"document.title.includes(\"@@VERSION@@\")"}]'
+    $out = Expand-CheckSteps -Text $t -Version '0.1.0' -Commit 'abc1234-dirty' -DisplayName 'A+B "C"'
+    $j = $out | ConvertFrom-Json
+    $re = [regex]$j[0].expectLog
+    Assert-True $re.IsMatch('A+B "C" 0.1.0 (web, abc1234-dirty)') $j[0].expectLog
+    Assert-True (-not $re.IsMatch('A+B "C" 9.9.0 (web, abc1234-dirty)')) 'wrong version matched'
+    Assert-True (-not $re.IsMatch('A+B "C" 0x1y0 (web, abc1234-dirty)')) 'dot not escaped'
+    Assert-True ($j[1].until -ceq 'document.title.includes("0\.1\.0")') $j[1].until
+}
