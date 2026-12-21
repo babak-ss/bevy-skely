@@ -1557,6 +1557,7 @@ dependencies = [
  "bevy",
  "bevy-agent-feedback-plugin",
  "bevy_brp_extras",
+ "web-sys",
 ]
 
 [[package]]

@@ -51,12 +51,7 @@ try {
     $zip = Join-Path $dist "$name.zip"
 
     # 1. Native gate.
-    cargo fmt --check
-    if ($LASTEXITCODE -ne 0) { Fail 'cargo fmt --check failed' }
-    cargo clippy --all-targets -- -D warnings
-    if ($LASTEXITCODE -ne 0) { Fail 'cargo clippy failed' }
-    cargo test
-    if ($LASTEXITCODE -ne 0) { Fail 'cargo test failed' }
+    Invoke-NativeGate
     Ok 'fmt, clippy, tests'
 
     # 2. Dev tooling must not be in the shipping dependency graph.
@@ -82,14 +77,8 @@ try {
 
     # 5. Exe holds this build's commit and name (compiled in via option_env!) and no dev markers.
     # The full display string is built at runtime, so the smoke run (step 8) proves that.
-    $latin1 = [System.Text.Encoding]::Latin1
-    $text = $latin1.GetString([System.IO.File]::ReadAllBytes($exe))
-    foreach ($expected in $env:RELEASE_COMMIT, $env:RELEASE_NAME) {
-        if (-not $text.Contains($latin1.GetString([System.Text.Encoding]::UTF8.GetBytes($expected)))) { Fail "exe does not contain '$expected'" }
-    }
-    foreach ($marker in $config.devMarkers) {
-        if ($text.Contains($latin1.GetString([System.Text.Encoding]::UTF8.GetBytes($marker)))) { Fail "exe contains dev marker '$marker'" }
-    }
+    $problems = @(Get-BinaryStringProblems -Path $exe -Label 'exe' -Required $env:RELEASE_COMMIT, $env:RELEASE_NAME -Forbidden @($config.devMarkers))
+    if ($problems) { Fail $problems[0] }
     Ok 'exe has this build''s commit and name, and no dev-tooling markers'
 
     # 6. Third-party licences.

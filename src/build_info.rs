@@ -73,6 +73,11 @@ fn set_window_titles(info: Res<BuildInfo>, mut windows: Query<&mut Window>) {
     for mut window in &mut windows {
         window.title = info.title();
     }
+    // winit ignores the window title on the web, so set the page title itself.
+    #[cfg(target_arch = "wasm32")]
+    if let Some(document) = web_sys::window().and_then(|w| w.document()) {
+        document.set_title(&info.title());
+    }
 }
 
 fn spawn_label(mut commands: Commands, info: Res<BuildInfo>) {

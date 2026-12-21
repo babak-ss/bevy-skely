@@ -269,3 +269,23 @@ Test-Case 'Get-ReleaseConfig defaults a missing extraLicenses to an empty array'
         Assert-Equal 0 @($c.extraLicenses).Count
     } finally { Remove-Item $tmp -Recurse -Force }
 }
+
+# --- web track helpers ---
+Test-Case 'Get-WasmBindgenVersion reads the exact wasm-bindgen package' {
+    Assert-Equal '0.2.129' (Get-WasmBindgenVersion -Root (Join-Path $fx 'lock'))
+}
+Test-Case 'Get-WasmBindgenVersion throws when Cargo.lock has no wasm-bindgen' {
+    Assert-Throws { Get-WasmBindgenVersion -Root (Join-Path $fx 'nolock') } 'wasm-bindgen'
+}
+Test-Case 'Get-BinaryStringProblems reports missing and forbidden strings (UTF-8 safe)' {
+    $tmp = New-TempDir 'rl-bin-'
+    try {
+        $f = Join-Path $tmp 'x.bin'
+        [System.IO.File]::WriteAllBytes($f, [System.Text.Encoding]::UTF8.GetBytes("junk Café 1a2b3c4 bevy_remote junk"))
+        Assert-Equal 0 @(Get-BinaryStringProblems -Path $f -Required 'Café', '1a2b3c4').Count
+        $p = @(Get-BinaryStringProblems -Path $f -Required 'missing' -Forbidden 'bevy_remote', 'fine')
+        Assert-Equal 2 $p.Count
+        Assert-True ($p[0] -like "*does not contain 'missing'*") $p[0]
+        Assert-True ($p[1] -like "*dev marker 'bevy_remote'*") $p[1]
+    } finally { Remove-Item $tmp -Recurse -Force }
+}

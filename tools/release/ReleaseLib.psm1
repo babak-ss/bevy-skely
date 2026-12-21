@@ -151,5 +151,47 @@ function Get-StageAssetsCopy {
     }
 }
 
+# Version of the `wasm-bindgen` package in Cargo.lock (the CLI must match it exactly).
+function Get-WasmBindgenVersion {
+    param([string]$Root = $script:DefaultRoot)
+    $path = Join-Path $Root 'Cargo.lock'
+    if (-not (Test-Path $path)) { throw "Cargo.lock not found at $path" }
+    $isIt = $false
+    foreach ($line in Get-Content $path) {
+        if ($line -match '^name = "(.+)"$') { $isIt = ($Matches[1] -eq 'wasm-bindgen'); continue }
+        if ($isIt -and $line -match '^version = "([^"]+)"$') { return $Matches[1] }
+    }
+    throw "no wasm-bindgen package in $path"
+}
+
+# Problems found in a built binary (empty array = fine): every -Required string must be present, no
+# -Forbidden one may be. Compares UTF-8 bytes (read as Latin1 so bytes map 1:1 to chars).
+function Get-BinaryStringProblems {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string[]]$Required = @(),
+        [string[]]$Forbidden = @(),
+        [string]$Label = 'binary'
+    )
+    $latin1 = [System.Text.Encoding]::Latin1
+    $text = $latin1.GetString([System.IO.File]::ReadAllBytes($Path))
+    $has = { param($s) $text.Contains($latin1.GetString([System.Text.Encoding]::UTF8.GetBytes($s))) }
+    $problems = [System.Collections.Generic.List[string]]::new()
+    foreach ($s in $Required) { if (-not (& $has $s)) { $problems.Add("$Label does not contain '$s'") } }
+    foreach ($s in $Forbidden) { if (& $has $s) { $problems.Add("$Label contains dev marker '$s'") } }
+    $problems.ToArray()
+}
+
+# Runs the native quality gate (fmt, clippy, tests) from the current directory; throws on the first failure.
+function Invoke-NativeGate {
+    cargo fmt --check | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'cargo fmt --check failed' }
+    cargo clippy --all-targets -- -D warnings | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'cargo clippy failed' }
+    cargo test | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'cargo test failed' }
+}
+
 Export-ModuleMember -Function Get-ReleaseConfig, Get-CargoVersion, Get-BinaryName, Get-ReleaseCommit,
-    Get-ChangelogSection, Test-ReleaseTag, Set-ReleaseBuildEnv, Get-StageAssetsCopy
+    Get-ChangelogSection, Test-ReleaseTag, Set-ReleaseBuildEnv, Get-StageAssetsCopy,
+    Get-WasmBindgenVersion, Get-BinaryStringProblems, Invoke-NativeGate
