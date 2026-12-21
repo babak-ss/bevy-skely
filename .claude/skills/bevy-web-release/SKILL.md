@@ -154,7 +154,9 @@ Reading the run:
   (no GPU) every headless engine renders in software, so frame times there are not real either;
 - on Linux without a display, headless Firefox gets no WebGL2 at all (`canvas.getContext()
   returned null`); `package-web.ps1` runs the checker under `xvfb-run` there, so do the same
-  when you call the checker by hand on a Linux box or container;
+  when you call the checker by hand on a Linux box or container. The checker hands that display
+  to Firefox only: WebKit under Xvfb hit a wasm out-of-bounds trap on CI, while Chromium and
+  WebKit get WebGL2 headless without one;
 - automated browsers skip the autoplay rule, so audio contexts read `running` before the
   gesture: the unlock itself is a by-hand check;
 - Playwright's WebKit build on Windows has no Web Audio (`webAudioApi=false`, no contexts):

@@ -142,6 +142,17 @@ async function clickPlay(page) {
   if (await button.isVisible().catch(() => false)) await button.click();
 }
 
+// On a display-less Linux box package-web.ps1 runs this under xvfb-run, because headless Firefox
+// gets no WebGL2 without a display. Chromium and WebKit get WebGL2 without one, and WebKit under
+// Xvfb hit a wasm out-of-bounds trap on CI, so only Firefox keeps the display; the others launch
+// exactly as they would with no X server. Elsewhere every engine sees the normal environment.
+function engineEnv(engine) {
+  if (process.platform !== "linux" || flag("headed") || engine === "firefox") return process.env;
+  const env = { ...process.env };
+  delete env.DISPLAY;
+  return env;
+}
+
 async function run(engine, dpr) {
   const name = `${engine}-dpr${dpr}`;
   const dir = join(outDir, name);
@@ -149,7 +160,7 @@ async function run(engine, dpr) {
   const r = { run: name, errors: [], warnings: [], logs: [], http: [], probes: {}, shots: [] };
   let browser;
   try {
-    browser = await playwright[engine].launch({ headless: !flag("headed") });
+    browser = await playwright[engine].launch({ headless: !flag("headed"), env: engineEnv(engine) });
   } catch (e) {
     r.errors.push(`launch failed: ${e.message.split("\n")[0]}`);
     return r;
