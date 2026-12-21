@@ -146,6 +146,7 @@ jobs:
           path: artifacts
           merge-multiple: true
       - uses: actions/download-artifact@v4
+        if: needs.verify.outputs.track == 'web'
         with:
           pattern: web-check
           path: web-check
