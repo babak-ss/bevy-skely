@@ -251,8 +251,9 @@ Script steps:
 ### Task 6: Skills and docs
 
 **Files:**
-- Create: `.claude/skills/release/SKILL.md`, `.claude/skills/windows-release/SKILL.md`, `.claude/skills/bevy-web-release/` (copy of `~/.claude/skills/bevy-web-release/` minus `scripts/`), `docs/RELEASING.md`
+- Create: `.claude/skills/release/SKILL.md`, `.claude/skills/windows-release/SKILL.md`, `.claude/skills/bevy-web-release/` (moved from `~/.claude/skills/bevy-web-release/`, minus `scripts/` which now live in `tools/release/`), `docs/RELEASING.md`
 - Modify: `AGENTS.md`, `docs/KIT.md`, `docs/NEW_PROJECT.md`, `README.md`
+- Outside the repo (user decision: exactly one `bevy-web-release` skill, the skeleton's): delete `~/.claude/skills/bevy-web-release/`; in `~/.claude/skills/bevy/SKILL.md` and `~/.claude/skills/bevy-wasm-webgpu/SKILL.md` change its row/link to "`bevy-web-release` — project skill shipped by bevy-skely (`.claude/skills/` in projects made from it)".
 
 **Interfaces:**
 - Consumes: script names, flags, tags, secrets and variables from Tasks 2–5.
@@ -266,7 +267,7 @@ Content decisions:
 - `KIT.md` / `NEW_PROJECT.md`: new paths in the tables; `README.md`: one releasing line.
 
 - [ ] **Step 1:** write the files.
-- [ ] **Step 2: Check** every command, flag, file and secret named in the skills exists in Tasks 2–5 (grep each).
+- [ ] **Step 2: Check** every command, flag, file and secret named in the skills exists in Tasks 2–5 (grep each), and that `~/.claude/skills/bevy-web-release` no longer exists while `.claude/skills/bevy-web-release/SKILL.md` does.
 - [ ] **Step 3: Commit** `docs(release): release, windows-release and bevy-web-release skills; RELEASING.md`.
 
 ---
