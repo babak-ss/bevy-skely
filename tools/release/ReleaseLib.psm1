@@ -133,5 +133,15 @@ function Set-ReleaseBuildEnv {
     $env:RELEASE_NAME = $display
 }
 
+# Copies <Source>/assets to <Dest>/assets without .gitkeep files; no-op when there is no assets/.
+function Get-StageAssetsCopy {
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Dest)
+    $from = Join-Path $Source 'assets'
+    if (-not (Test-Path $from)) { return }
+    $to = Join-Path $Dest 'assets'
+    Copy-Item -Recurse $from $to
+    Get-ChildItem $to -Recurse -Force -Filter '.gitkeep' | Remove-Item -Force
+}
+
 Export-ModuleMember -Function Get-ReleaseConfig, Get-CargoVersion, Get-BinaryName, Get-ReleaseCommit,
-    Get-ChangelogSection, Test-ReleaseTag, Set-ReleaseBuildEnv
+    Get-ChangelogSection, Test-ReleaseTag, Set-ReleaseBuildEnv, Get-StageAssetsCopy

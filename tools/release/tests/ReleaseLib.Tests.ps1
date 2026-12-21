@@ -220,3 +220,30 @@ Test-Case 'Get-ReleaseConfig rejects empty archiveName' {
     $tmp = New-ConfigDir { param($c) $c.archiveName = '  ' }
     try { Assert-Throws { Get-ReleaseConfig -Root $tmp } 'archiveName' } finally { Remove-Item $tmp -Recurse -Force }
 }
+
+# --- Get-StageAssetsCopy / repo binary name ---
+Test-Case 'Get-BinaryName on the repo is bevy_skeleton' {
+    Assert-Equal 'bevy_skeleton' (Get-BinaryName -Root $repoRoot)
+}
+Test-Case 'Get-StageAssetsCopy copies assets minus .gitkeep' {
+    $src = New-TempDir 'rl-src-'
+    $dst = New-TempDir 'rl-dst-'
+    try {
+        New-Item -ItemType Directory (Join-Path $src 'assets/sub') | Out-Null
+        Set-Content (Join-Path $src 'assets/.gitkeep') ''
+        Set-Content (Join-Path $src 'assets/a.png') 'x'
+        Set-Content (Join-Path $src 'assets/sub/.gitkeep') ''
+        Set-Content (Join-Path $src 'assets/sub/b.png') 'y'
+        Get-StageAssetsCopy -Source $src -Dest $dst
+        $files = @(Get-ChildItem (Join-Path $dst 'assets') -Recurse -File -Force | ForEach-Object Name | Sort-Object)
+        Assert-Equal 'a.png,b.png' ($files -join ',')
+    } finally { Remove-Item $src, $dst -Recurse -Force }
+}
+Test-Case 'Get-StageAssetsCopy is a no-op without assets/' {
+    $src = New-TempDir 'rl-src-'
+    $dst = New-TempDir 'rl-dst-'
+    try {
+        Get-StageAssetsCopy -Source $src -Dest $dst
+        Assert-True (-not (Test-Path (Join-Path $dst 'assets'))) 'assets/ was created'
+    } finally { Remove-Item $src, $dst -Recurse -Force }
+}
