@@ -57,16 +57,56 @@ if (Test-Path $lock) {
 if (-not $KeepSmoke) { Remove-Item tools/brp_smoke -Recurse -Force -ErrorAction SilentlyContinue }
 if (-not (Get-ChildItem tools -Force -ErrorAction SilentlyContinue)) { Remove-Item tools -Force -ErrorAction SilentlyContinue }
 
-Set-Content README.md @"
+# Generated files are written with LF endings and no BOM (setup.sh produces the same bytes).
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+function Write-Lf($path, $text) {
+    [IO.File]::WriteAllText((Join-Path $root $path), (($text -replace "`r`n", "`n").TrimEnd("`n") + "`n"), $utf8)
+}
+
+Write-Lf README.md @"
 # $crate
 
 Bevy 0.19 project. Agent rules: [AGENTS.md](AGENTS.md). Tooling docs: [docs/](docs/KIT.md).
+Releasing: docs/RELEASING.md (/release)
 
 ``````
 cargo run                                   # dev build, BRP on 127.0.0.1:15702
 cargo test
 cargo build --release --no-default-features # shipping build without dev tooling
 ``````
+"@
+
+# Release config: name the game, switch the web track off (turn it on after porting with `bevy-web-release`).
+# Edits only the known lines, so key order and layout stay as in the skeleton.
+$archive = $Name -replace '[^A-Za-z0-9]', ''
+if (-not $archive) { $archive = $crate }
+$relPath = Join-Path $root 'release.json'
+$rel = [IO.File]::ReadAllText($relPath)
+$edits = @(
+    @{ Pattern = '("displayName":\s*)"[^"]*"'; Value = (ConvertTo-Json -InputObject $Name -Compress) },
+    @{ Pattern = '("archiveName":\s*)"[^"]*"'; Value = (ConvertTo-Json -InputObject $archive -Compress) },
+    @{ Pattern = '("web":\s*)true(\s*\})'; Value = 'false' }
+)
+foreach ($edit in $edits) {
+    $value = $edit.Value
+    $next = [regex]::Replace($rel, $edit.Pattern, { param($m) $m.Groups[1].Value + $value + $m.Groups[2].Value })
+    if ($next -ceq $rel) { throw "release.json: pattern not found: $($edit.Pattern)" }
+    $rel = $next
+}
+[IO.File]::WriteAllText($relPath, $rel, $utf8)
+$null = $rel | ConvertFrom-Json   # still valid JSON
+
+# Skeleton-only files: the kit self-test and the design history.
+Remove-Item .github/workflows/kit-selftest.yml -Force -ErrorAction SilentlyContinue
+Remove-Item docs/superpowers -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Lf CHANGELOG.md @"
+# Changelog
+
+Newest first. One ``## vX.Y.Z`` section per release, matching ``version`` in Cargo.toml; the
+release notes are this section. Add a ``Web only:`` / ``Windows only:`` line where the tracks differ.
+
+## v0.1.0
 "@
 
 # One-shot: remove setup scripts so they can't be re-run against the real project.

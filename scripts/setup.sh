@@ -52,12 +52,41 @@ cat > README.md <<EOF
 # $crate
 
 Bevy 0.19 project. Agent rules: [AGENTS.md](AGENTS.md). Tooling docs: [docs/](docs/KIT.md).
+Releasing: docs/RELEASING.md (/release)
 
 \`\`\`
 cargo run                                   # dev build, BRP on 127.0.0.1:15702
 cargo test
 cargo build --release --no-default-features # shipping build without dev tooling
 \`\`\`
+EOF
+
+# Release config: name the game, switch the web track off (turn it on after porting with `bevy-web-release`).
+# Edits only the known lines (plain sed, no JSON tool needed), so key order and layout stay as in the skeleton.
+archive="$(printf '%s' "$name" | tr -cd 'A-Za-z0-9')"
+[ -n "$archive" ] || archive="$crate"
+# JSON-escape, then escape sed-replacement specials (& | \).
+json_str() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | sed 's/[&|\\]/\\&/g'; }
+display_json="$(json_str "$name")"
+archive_json="$(json_str "$archive")"
+sed -i.bak \
+    -e "s|\(\"displayName\":[[:space:]]*\)\"[^\"]*\"|\1\"$display_json\"|" \
+    -e "s|\(\"archiveName\":[[:space:]]*\)\"[^\"]*\"|\1\"$archive_json\"|" \
+    -e 's|\("web":[[:space:]]*\)true\([[:space:]]*}\)|\1false\2|' \
+    release.json && rm release.json.bak
+grep -q '"tracks": { "windows": true, "web": false }' release.json || { echo "release.json: could not switch the web track off" >&2; exit 1; }
+
+# Skeleton-only files: the kit self-test and the design history.
+rm -f .github/workflows/kit-selftest.yml
+rm -rf docs/superpowers
+
+cat > CHANGELOG.md <<'EOF'
+# Changelog
+
+Newest first. One `## vX.Y.Z` section per release, matching `version` in Cargo.toml; the
+release notes are this section. Add a `Web only:` / `Windows only:` line where the tracks differ.
+
+## v0.1.0
 EOF
 
 # One-shot: remove setup scripts so they can't be re-run against the real project.

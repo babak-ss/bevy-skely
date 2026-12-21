@@ -222,8 +222,9 @@ Test-Case 'Get-ReleaseConfig rejects empty archiveName' {
 }
 
 # --- Get-StageAssetsCopy / repo binary name ---
-Test-Case 'Get-BinaryName on the repo is bevy_skeleton' {
-    Assert-Equal 'bevy_skeleton' (Get-BinaryName -Root $repoRoot)
+Test-Case 'Get-BinaryName on the repo is the Cargo.toml package name' {
+    $pkg = [regex]::Match((Get-Content (Join-Path $repoRoot 'Cargo.toml') -Raw), '(?m)^name\s*=\s*"([^"]+)"').Groups[1].Value
+    Assert-Equal $pkg (Get-BinaryName -Root $repoRoot)
 }
 Test-Case 'Get-StageAssetsCopy copies assets minus .gitkeep' {
     $src = New-TempDir 'rl-src-'

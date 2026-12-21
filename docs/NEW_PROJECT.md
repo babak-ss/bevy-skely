@@ -10,7 +10,9 @@ pwsh scripts/setup.ps1            # bash: scripts/setup.sh
 Renames crate `bevy_skeleton` → folder name (`-Name x` to override), removes
 `tools/brp_smoke`, writes a project README, deletes the setup scripts, starts fresh git history
 (`-KeepHistory` to keep the skeleton's), commits, then `cargo fmt` + `cargo check`
-(`-SkipBuild` to defer). Then add your own remote: `git remote add origin <url>`.
+(`-SkipBuild` to defer). It also fills `release.json` (display/archive name, web track
+off until the game is ported with `bevy-web-release`), creates an empty `CHANGELOG.md`, and
+deletes skeleton-only files (`kit-selftest.yml`, `docs/superpowers/`). Then add your own remote: `git remote add origin <url>`.
 First build of Bevy takes several minutes; later builds are incremental.
 
 Alternative: `bevy new my_game` (Bevy CLI; uses TheBevyFlock templates) then copy
