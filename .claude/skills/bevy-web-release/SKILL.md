@@ -152,6 +152,9 @@ Reading the run:
 - headless Chromium renders WebGL on SwiftShader (software): its frame times mean nothing, use
   `--headed` for performance; headless Firefox and WebKit use the GPU locally. On CI runners
   (no GPU) every headless engine renders in software, so frame times there are not real either;
+- on Linux without a display, headless Firefox gets no WebGL2 at all (`canvas.getContext()
+  returned null`); `package-web.ps1` runs the checker under `xvfb-run` there, so do the same
+  when you call the checker by hand on a Linux box or container;
 - automated browsers skip the autoplay rule, so audio contexts read `running` before the
   gesture: the unlock itself is a by-hand check;
 - Playwright's WebKit build on Windows has no Web Audio (`webAudioApi=false`, no contexts):

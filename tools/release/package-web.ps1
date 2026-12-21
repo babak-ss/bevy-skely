@@ -157,7 +157,15 @@ try {
             $stepsText = Expand-CheckSteps -Text $stepsText -Version $version -Commit $env:RELEASE_COMMIT -DisplayName $config.displayName
             Set-Content $steps $stepsText -Encoding UTF8 -NoNewline
             try {
-                node (Join-Path $here 'cross-browser-check.mjs') $stage --steps $steps --out $checkDir --dpr 1,2
+                $checker = @((Join-Path $here 'cross-browser-check.mjs'), $stage, '--steps', $steps, '--out', $checkDir, '--dpr', '1,2')
+                if ($IsLinux -and -not $env:DISPLAY) {
+                    # Headless Firefox on Linux gets no WebGL2 without an X display (it does under Xvfb,
+                    # software-rendered); --with-deps installs xvfb.
+                    if (-not (Get-Command xvfb-run -ErrorAction SilentlyContinue)) { Fail 'xvfb-run not found (Firefox needs a display for WebGL2 on Linux)' }
+                    xvfb-run -a node @checker
+                } else {
+                    node @checker
+                }
                 $code = $LASTEXITCODE
             } finally { Remove-Item $steps -Force -ErrorAction SilentlyContinue }
             if ($code -ne 0) { Fail "cross-browser check failed; see $checkDir" }
