@@ -1,4 +1,4 @@
-# cargo-about config for the shipping build (tools/release/package-windows.ps1).
+# cargo-about config for the shipping builds (tools/release/package-windows.ps1, package-web.ps1).
 # Only permissive licences; read a licence before adding it. Copyleft only as a per-crate
 # exception the user decided on (see .claude/skills/windows-release/SKILL.md).
 accepted = [
@@ -15,7 +15,7 @@ accepted = [
     "Unlicense",
     "CC0-1.0",
 ]
-targets = ["x86_64-pc-windows-msvc"]
+targets = ["x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 # The game itself (publish = false) is not a third-party crate.

@@ -8,11 +8,11 @@
 
   1. Native gate (fmt, clippy, tests) + wasm32 check and clippy without dev features.
   2. Tools: wasm-bindgen CLI (installed when missing or wrong version), node/npm.
-  2b. cargo build --profile web-release --target wasm32-unknown-unknown --no-default-features (RELEASE_* env set).
+  2b. cargo build --locked --profile web-release --target wasm32-unknown-unknown --no-default-features (RELEASE_* env set).
   3. wasm-bindgen (CLI version must equal the wasm-bindgen in Cargo.lock) -> <stage>/build/app.js + app_bg.wasm.
   4. wasm-opt -Oz in place when Binaryen is on PATH.
   5. The wasm must hold the build's commit and name, and none of the devMarkers.
-  6. Stage web/index.html (title = displayName), build/, assets.
+  6. Stage web/index.html (title = displayName), build/, assets, licenses/THIRD_PARTY_LICENSES.html (cargo-about, wasm target).
   7. Size budget: brotli(wasm) + the other staged files <= web.budgetMB, file count <= web.maxFiles.
   8. Cross-browser run (Playwright: Chromium, Firefox, WebKit) of the staged folder; screenshots + report.json in dist/web-check.
   9. Zip.
@@ -20,6 +20,7 @@
 .PARAMETER SkipCrossBrowser
   Skip step 8 (also skipped when release.json web.crossBrowser is false or web/cross-browser-steps.json is absent).
 #>
+#Requires -Version 7
 param(
     [switch]$SkipCrossBrowser
 )
@@ -55,9 +56,9 @@ try {
 
     # 1. Gates.
     Invoke-NativeGate
-    cargo check --target $target --release --no-default-features
+    cargo check --locked --target $target --release --no-default-features
     if ($LASTEXITCODE -ne 0) { Fail 'cargo check (wasm32, release, no dev features) failed' }
-    cargo clippy --target $target --no-default-features -- -D warnings
+    cargo clippy --locked --target $target --no-default-features -- -D warnings
     if ($LASTEXITCODE -ne 0) { Fail 'cargo clippy (wasm32) failed' }
     Ok 'fmt, clippy, tests, wasm32 check and clippy'
     $leaks = @(Test-DevCratesAbsent -Target $target)
@@ -84,7 +85,7 @@ try {
 
     # 2b. Shipping build.
     try { Set-ReleaseBuildEnv -Track web -Root $root } catch { Fail $_.Exception.Message }
-    cargo build --profile web-release --target $target --no-default-features
+    cargo build --locked --profile web-release --target $target --no-default-features
     if ($LASTEXITCODE -ne 0) { Fail 'cargo build --profile web-release failed' }
     $wasmIn = Join-Path $root "target/$target/web-release/$bin.wasm"
     if (-not (Test-Path $wasmIn)) { Fail "built wasm not found at $wasmIn" }
@@ -101,7 +102,7 @@ try {
 
     # 4. Optimise when Binaryen is available.
     if (Get-Command wasm-opt -ErrorAction SilentlyContinue) {
-        wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals -o $wasm $wasm
+        wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue -o $wasm $wasm
         if ($LASTEXITCODE -ne 0) { Fail 'wasm-opt failed' }
         Ok 'wasm-opt -Oz'
     } else {
@@ -119,7 +120,8 @@ try {
     $page = (Get-Content (Join-Path $root 'web/index.html') -Raw -Encoding UTF8).Replace('@@DISPLAY_NAME@@', $title)
     Set-Content (Join-Path $stage 'index.html') $page -Encoding UTF8 -NoNewline
     Get-StageAssetsCopy -Source $root -Dest $stage
-    Ok "staged $stage"
+    New-LicensePage -Target $target -OutFile (Join-Path $stage 'licenses/THIRD_PARTY_LICENSES.html') -Root $root
+    Ok "staged $stage (with third-party licences)"
 
     # 7. Size budget: what a player downloads is the Brotli'd wasm plus the other files as they are.
     $sizeJson = node (Join-Path $here 'wasm-size.cjs') $wasm --json

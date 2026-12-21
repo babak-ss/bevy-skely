@@ -23,7 +23,6 @@ jobs:
     env:
       TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ github.token }}
-      BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
       ITCH_TARGET: ${{ vars.ITCH_TARGET }}
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +44,10 @@ jobs:
           # itch.io channel per track.
           $channel = if ($r.Track -eq 'web') { 'html5' } else { 'windows' }
           "channel=$channel" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Release holds exactly one zip?
+        run: |
+          n=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(endswith(".zip"))] | length')
+          [ "$n" -eq 1 ] || { echo "::error::expected exactly one zip in the Release, found $n; fix the Release before making it public"; exit 1; }
       - name: Make the Release public
         shell: pwsh
         run: |
@@ -53,8 +56,10 @@ jobs:
       - name: itch.io configured?
         id: itch
         shell: pwsh
+        env:
+          HAS_KEY: ${{ secrets.BUTLER_API_KEY != '' }}
         run: |
-          if ($env:BUTLER_API_KEY -and $env:ITCH_TARGET) {
+          if ($env:HAS_KEY -eq 'true' -and $env:ITCH_TARGET) {
             'enabled=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           } else {
             'enabled=false' | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -63,10 +68,12 @@ jobs:
       - name: Download the zip from the Release
         if: steps.itch.outputs.enabled == 'true'
         run: gh release download "$TAG" --pattern '*.zip' --dir itch --repo "$GITHUB_REPOSITORY"
-      - name: Install butler
+      - name: Install butler (pinned)
         if: steps.itch.outputs.enabled == 'true'
+        env:
+          BUTLER_VERSION: 15.32.0
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/butler.zip" https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          curl -fsSL -o "$RUNNER_TEMP/butler.zip" https://broth.itch.zone/butler/linux-amd64/${BUTLER_VERSION}/archive/default
           mkdir -p "$RUNNER_TEMP/butler"
           unzip -q -o "$RUNNER_TEMP/butler.zip" -d "$RUNNER_TEMP/butler"
           chmod +x "$RUNNER_TEMP/butler/butler"
@@ -74,6 +81,7 @@ jobs:
       - name: Push to itch.io
         if: steps.itch.outputs.enabled == 'true'
         env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
           CHANNEL: ${{ steps.tag.outputs.channel }}
           VERSION: ${{ steps.tag.outputs.version }}
         run: |
@@ -84,6 +92,7 @@ jobs:
       - name: Wait until itch.io has processed the build
         if: steps.itch.outputs.enabled == 'true'
         env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
           CHANNEL: ${{ steps.tag.outputs.channel }}
           VERSION: ${{ steps.tag.outputs.version }}
         run: |

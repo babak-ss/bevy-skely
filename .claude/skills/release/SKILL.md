@@ -63,7 +63,7 @@ Run them only on a yes (outward action). A rehearsal needs no tag:
 
 ## 4. Watch CI
 
-`gh run list --workflow release.yml --limit 1`, then `gh run watch <id> --exit-status`. On a red
+`gh run list --workflow release.yml --branch <tag> --limit 1` (the tag, so two tags don't mix), then `gh run watch <id> --exit-status`. On a red
 run read `gh run view <id> --log-failed`: a code problem goes through a new PR and a new patch
 version; a flaky one is `gh run rerun <id>`, after asking the user (a re-run replaces the draft and its assets). A tag
 whose Release is already public is refused: bump the version.
@@ -74,8 +74,8 @@ whose Release is already public is refused: bump the version.
 
 Hand the user the draft's zip(s) (`gh release download <tag> --dir <folder outside the repo>`, or
 the Releases page) and the approval checks of the track skill: `windows-release` § *Approve the
-draft*; `bevy-web-release` § *By hand, per browser* (CI screenshots and `report.json` are in the
-workflow artifact `web-check`). First time on itch: the page checklist in `windows-release`.
+draft*; `bevy-web-release` § *By hand, per browser* (the CI `report.json` is on the draft as
+`<archiveName>-<version>-web-check.json`; screenshots are in the workflow artifact `web-check`). First time on itch: the page checklist in `windows-release`.
 
 **Gate:** the user says the draft is approved.
 

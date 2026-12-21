@@ -1,6 +1,10 @@
+#Requires -Version 7
 # Shared release helpers. Every function takes -Root (repo dir), default = the repo root.
 # One function per concern; later tasks add more below.
 
+if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'tools/release needs PowerShell 7+ (pwsh)' }
+
+$script:CargoAboutVersion = '0.9.3'
 $script:DefaultRoot = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path
 
 function Get-ReleaseConfig {
@@ -100,8 +104,11 @@ function Test-ReleaseTag {
         if (-not $config.tracks.$track) { $errors.Add("track '$track' is off in release.json") }
 
         if (-not $DryRun) {
-            if ($null -eq (Get-ChangelogSection -Version $version -Root $Root)) {
+            $section = Get-ChangelogSection -Version $version -Root $Root
+            if ($null -eq $section) {
                 $errors.Add("CHANGELOG.md has no '## v$version' section")
+            } elseif ([string]::IsNullOrWhiteSpace($section)) {
+                $errors.Add("CHANGELOG.md section '## v$version' is empty")
             }
             # Tagged commit: the real tag; a missing tag is an error (dry run falls back to HEAD below).
             $commit = git -C $Root rev-parse --verify --quiet "$Tag^{commit}" 2>$null
@@ -131,6 +138,8 @@ function Set-ReleaseBuildEnv {
     if ([string]::IsNullOrWhiteSpace($commit)) { throw "cannot determine the git commit in $Root" }
     $display = (Get-ReleaseConfig -Root $Root).displayName
     if ([string]::IsNullOrWhiteSpace($display)) { throw 'release.json displayName is empty' }
+    # A real release must come from a clean checkout; a local rehearsal may be dirty.
+    if ($env:CI -and $commit.EndsWith('-dirty')) { throw "refusing a -dirty build on CI ($commit)" }
     $env:RELEASE_TRACK = $Track
     $env:RELEASE_COMMIT = $commit
     $env:RELEASE_NAME = $display
@@ -186,10 +195,40 @@ function Get-BinaryStringProblems {
 function Invoke-NativeGate {
     cargo fmt --check | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'cargo fmt --check failed' }
-    cargo clippy --all-targets -- -D warnings | Out-Host
+    cargo clippy --all-targets --locked -- -D warnings | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'cargo clippy failed' }
-    cargo test | Out-Host
+    cargo test --locked | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'cargo test failed' }
+}
+
+# New-LicensePage runs cargo through this scriptblock so tests can swap in a fake.
+$script:Cargo = { cargo @args }
+
+# Writes the third-party licence page for -Target to -OutFile via cargo-about (installed once if missing).
+# Fails on any crate whose licence is not in tools/release/about.toml. @@DISPLAY_NAME@@ in the page becomes
+# the HTML-encoded displayName. Run from the repo root (cargo-about reads the current directory's manifest).
+function New-LicensePage {
+    param(
+        [Parameter(Mandatory)][string]$Target,
+        [Parameter(Mandatory)][string]$OutFile,
+        [string]$Root = $script:DefaultRoot
+    )
+    $displayName = (Get-ReleaseConfig -Root $Root).displayName
+    $here = $PSScriptRoot
+    & $script:Cargo about --version *> $null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'cargo-about missing; installing (one time)...'
+        & $script:Cargo install cargo-about --version $script:CargoAboutVersion --locked --features cli
+        if ($LASTEXITCODE -ne 0) { throw 'cargo install cargo-about failed' }
+    }
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("licpage-" + [guid]::NewGuid().ToString('N') + '.html')
+    try {
+        & $script:Cargo about generate --fail --no-default-features --target $Target -c (Join-Path $here 'about.toml') -o $tmp (Join-Path $here 'about.hbs')
+        if ($LASTEXITCODE -ne 0) { throw 'cargo about generate failed (a crate with a licence not in tools/release/about.toml? read it before accepting it)' }
+        $page = (Get-Content $tmp -Raw -Encoding UTF8).Replace('@@DISPLAY_NAME@@', [System.Net.WebUtility]::HtmlEncode($displayName))
+        New-Item -ItemType Directory -Force (Split-Path $OutFile -Parent) | Out-Null
+        Set-Content $OutFile $page -Encoding UTF8 -NoNewline
+    } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
 }
 
 # Dev-tooling crates that must not be in the shipping dependency graph for -Target. Returns problem strings.
@@ -263,4 +302,4 @@ function Publish-Release {
 
 Export-ModuleMember -Function Get-ReleaseConfig, Get-CargoVersion, Get-BinaryName, Get-ReleaseCommit,
     Get-ChangelogSection, Test-ReleaseTag, Set-ReleaseBuildEnv, Get-StageAssetsCopy,
-    Get-WasmBindgenVersion, Get-BinaryStringProblems, Invoke-NativeGate, Test-DevCratesAbsent, Expand-CheckSteps, Publish-Draft, Publish-Release
+    Get-WasmBindgenVersion, Get-BinaryStringProblems, Invoke-NativeGate, New-LicensePage, Test-DevCratesAbsent, Expand-CheckSteps, Publish-Draft, Publish-Release

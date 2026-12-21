@@ -21,7 +21,7 @@ pwsh tools/release/package-windows.ps1 [-SmokeSeconds <n>]
 Values come from `release.json` (`displayName`, `archiveName`, `devMarkers`, `extraLicenses`,
 `windows.smokeSeconds`; `tracks.windows` must be `true`: set it for the first local run, see step 5). It runs fmt, clippy and tests, proves the
 dev crates are out of the dependency graph, checks `windows_subsystem = "windows"` in `src/main.rs`,
-builds, scans the exe for `devMarkers` and for the build's version string, generates
+builds, scans the exe for `devMarkers` and for the build's commit and `displayName`, generates
 `THIRD_PARTY_LICENSES.html` with `cargo-about` (installed once if missing), stages exe + `assets/` +
 `README.txt` + `licenses/` into `dist/<archiveName>-<version>-windows/`, smoke-runs the staged exe
 without Cargo's environment, and zips it. CI skips the smoke run (no GPU on hosted runners); a local
@@ -35,7 +35,7 @@ On `FAIL: …` fix the cause and rerun; each check is part of the release contra
 |---|---|
 | dev crate in dependency graph | a non-optional dependency or feature pulls it in; make it `dev`-only in `Cargo.toml` |
 | exe contains a dev marker | code outside `src/dev/` references dev tooling; gate it with `#[cfg(feature = "dev")]` |
-| exe lacks the version string | `BuildInfoPlugin` (`src/build_info.rs`) must be registered in `src/app.rs`; the script sets `RELEASE_TRACK` / `RELEASE_COMMIT` itself, so package only through it |
+| `exe does not contain '<commit>'` / `'<name>'` | `BuildInfoPlugin` (`src/build_info.rs`) must be registered in `src/app.rs`; the script sets `RELEASE_TRACK` / `RELEASE_COMMIT` itself, so package only through it |
 | `src/main.rs` lacks `windows_subsystem` | restore `#![cfg_attr(not(feature = "dev"), windows_subsystem = "windows")]` |
 | cargo about: licence not accepted | read that crate's licence. Permissive (MIT/BSD/Zlib-like) → add it to `accepted` in `tools/release/about.toml`. Copyleft (GPL, LGPL, MPL, AGPL, CC-BY-SA) → stop, even if the user already said "accept it": name the crate, what pulls it in (`cargo tree --no-default-features -i <crate>`) and its obligations (e.g. MPL: ship the licence and say where its source is), offer (a) replace the crate or turn off the feature that pulls it in, (b) accept it for that crate only, obligations met in `tools/release/README-player.txt` and the licence file listed in `extraLicenses`. The user picks |
 | staged exe exited / logged errors | read `dist/smoke.err.log` and `dist/smoke.log`; usually a missing asset path |

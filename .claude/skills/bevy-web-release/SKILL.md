@@ -91,7 +91,7 @@ pwsh tools/release/package-web.ps1 [-SkipCrossBrowser]
 
 It runs the native gate plus the wasm check/clippy, builds, runs `wasm-bindgen` at the version of
 `Cargo.lock`, runs `wasm-opt -Oz` when Binaryen is on PATH (optional locally: WARN; CI installs
-it), stages `web/index.html` + glue + wasm + `assets/`, checks the size budget
+it), stages `web/index.html` + glue + wasm + `assets/` + `licenses/THIRD_PARTY_LICENSES.html` (cargo-about, wasm target; the page links it in its footer), checks the size budget
 (`web.budgetMB`, `web.maxFiles` in `release.json`), runs the cross-browser session of step 5 and
 zips `dist/<archiveName>-<version>-web.zip`. A fat-LTO build of a full-feature Bevy app takes over
 ten minutes: run it in the background. Read
@@ -150,7 +150,8 @@ when the game honours `prefers-reduced-motion`.
 
 Reading the run:
 - headless Chromium renders WebGL on SwiftShader (software): its frame times mean nothing, use
-  `--headed` for performance; headless Firefox and WebKit use the GPU;
+  `--headed` for performance; headless Firefox and WebKit use the GPU locally. On CI runners
+  (no GPU) every headless engine renders in software, so frame times there are not real either;
 - automated browsers skip the autoplay rule, so audio contexts read `running` before the
   gesture: the unlock itself is a by-hand check;
 - Playwright's WebKit build on Windows has no Web Audio (`webAudioApi=false`, no contexts):

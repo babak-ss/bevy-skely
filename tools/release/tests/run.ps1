@@ -1,3 +1,4 @@
+#Requires -Version 7
 # Runs every *.Tests.ps1 next to this file. Exit code 1 if any test failed.
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot

@@ -30,8 +30,9 @@ feature/* --PR--> main --(release-prep PR: version + CHANGELOG)--> main
 3. **`release.yml`** runs per tag: `verify` (tag version = `Cargo.toml`, changelog section, commit
    on `main`, track on in `release.json`), then the track job (Windows on `windows-latest`, web on
    `ubuntu-latest`; both run the track's `package-*.ps1`), then a **draft** Release named after the
-   tag, notes = the changelog section, assets = the zip (web: also screenshots and `report.json`
-   in the workflow artifact `web-check`).
+   tag, notes = the changelog section, assets = the zip (web: also the cross-browser `report.json`,
+   attached as `<archiveName>-<version>-web-check.json`; the screenshots stay in the workflow
+   artifact `web-check`). The web zip carries `licenses/THIRD_PARTY_LICENSES.html`, linked from the page footer.
 4. **Approve**: download the draft's zip. Windows: unzip into a clean folder, run it, no console
    window, the corner label reads the tag's version, the licence page names the game
    (`.claude/skills/windows-release`). Web: serve the unzipped folder and do the by-hand checks
@@ -86,7 +87,7 @@ pwsh tools/release/package-web.ps1 [-SkipCrossBrowser]       # -> dist/<archiveN
 ```
 
 Each prints `FAIL: <reason>` and exits 1 on a failed check, and ends with `zip: <path>` on success.
-`wasm-opt` (Binaryen) is optional locally (a warning) and installed in CI. The web build takes
+`wasm-opt` (Binaryen) is optional locally (a warning); CI installs a pinned Binaryen release. The web build takes
 over ten minutes. `web/cross-browser-steps.json` holds `@@VERSION@@`, `@@COMMIT@@`,
 `@@DISPLAY_NAME@@` placeholders that `package-web.ps1` fills in; run
 `tools/release/cross-browser-check.mjs` directly only on an expanded copy.

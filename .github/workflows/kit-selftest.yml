@@ -8,8 +8,10 @@ on:
       - 'tools/release/**'
       - 'release.json'
       - '.github/workflows/**'
-      - 'src/main.rs'
-      - 'src/build_info.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/**'
+      - 'assets/**'
       - 'web/**'
   push:
     branches: [main]
@@ -17,8 +19,10 @@ on:
       - 'tools/release/**'
       - 'release.json'
       - '.github/workflows/**'
-      - 'src/main.rs'
-      - 'src/build_info.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/**'
+      - 'assets/**'
       - 'web/**'
   workflow_dispatch:
 

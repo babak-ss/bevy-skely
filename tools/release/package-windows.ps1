@@ -19,6 +19,7 @@
 .PARAMETER SmokeSeconds
   How long the staged exe must stay alive. Default: release.json windows.smokeSeconds. 0 skips the smoke run.
 #>
+#Requires -Version 7
 param(
     [int]$SmokeSeconds = -1
 )
@@ -67,8 +68,8 @@ try {
 
     # 4. Shipping build.
     try { Set-ReleaseBuildEnv -Track windows -Root $root } catch { Fail $_.Exception.Message }
-    cargo build --release --no-default-features
-    if ($LASTEXITCODE -ne 0) { Fail 'cargo build --release --no-default-features failed' }
+    cargo build --release --locked --no-default-features
+    if ($LASTEXITCODE -ne 0) { Fail 'cargo build --release --locked --no-default-features failed' }
     $exe = Join-Path $root "target/release/$exeName"
     if (-not (Test-Path $exe)) { Fail "built exe not found at $exe" }
     Ok "built $exe"
@@ -80,17 +81,9 @@ try {
     Ok 'exe has this build''s commit and name, and no dev-tooling markers'
 
     # 6. Third-party licences.
-    cargo about --version *> $null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host 'cargo-about missing; installing (one time)...'
-        cargo install cargo-about --locked --features cli
-        if ($LASTEXITCODE -ne 0) { Fail 'cargo install cargo-about failed' }
-    }
     $licDir = Join-Path $dist 'licenses-tmp'
-    New-Item -ItemType Directory -Force $licDir | Out-Null
     $licHtml = Join-Path $licDir 'THIRD_PARTY_LICENSES.html'
-    cargo about generate --fail --no-default-features --target $target -c (Join-Path $here 'about.toml') -o $licHtml (Join-Path $here 'about.hbs')
-    if ($LASTEXITCODE -ne 0) { Fail 'cargo about generate failed (a crate with a licence not in tools/release/about.toml? read it before accepting it)' }
+    New-LicensePage -Target $target -OutFile $licHtml -Root $root
     Ok 'third-party licences generated'
 
     # 7. Stage.
@@ -102,8 +95,7 @@ try {
     (Get-Content (Join-Path $here 'README-player.txt') -Raw).
         Replace('{{displayName}}', $config.displayName).Replace('{{exe}}', $exeName).Replace('{{version}}', $version) |
         Set-Content (Join-Path $stage 'README.txt') -NoNewline
-    $page = (Get-Content $licHtml -Raw -Encoding UTF8).Replace('@@DISPLAY_NAME@@', [System.Net.WebUtility]::HtmlEncode($config.displayName))
-    Set-Content (Join-Path $stage 'licenses/THIRD_PARTY_LICENSES.html') $page -Encoding UTF8 -NoNewline
+    Copy-Item $licHtml (Join-Path $stage 'licenses/THIRD_PARTY_LICENSES.html')
     foreach ($extra in @($config.extraLicenses)) {
         $src = Join-Path $root $extra
         if (-not (Test-Path $src)) { Fail "extraLicenses file not found: $extra" }
@@ -138,6 +130,8 @@ try {
             Fail "log lacks '$($config.displayName) $display'. Log: $log, $err"
         }
         Ok "staged exe ran $SmokeSeconds s with no errors, logged '$($config.displayName) $display'"
+    } else {
+        Write-Host 'skipped: smoke run (-SmokeSeconds 0)'
     }
 
     # 9. Zip.

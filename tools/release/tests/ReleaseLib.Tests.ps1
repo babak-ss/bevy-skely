@@ -99,6 +99,19 @@ Test-Case 'Test-ReleaseTag missing changelog section (not dry run)' {
         Assert-True ($r.Errors -contains "CHANGELOG.md has no '## v0.4.0' section")
     } finally { Remove-Item $tmp -Recurse -Force }
 }
+Test-Case 'Test-ReleaseTag empty changelog section (not dry run)' {
+    $tmp = New-TempGitRepo
+    try {
+        Copy-Fixtures $tmp
+        Set-Content (Join-Path $tmp 'CHANGELOG.md') "# Changelog`n`n## v0.3.0`n`n`n## v0.2.0`n- Older stuff.`n"
+        $r = Test-ReleaseTag -Tag 'web-v0.3.0' -Root $tmp
+        Assert-True ($r.Errors -contains "CHANGELOG.md section '## v0.3.0' is empty") ($r.Errors -join '|')
+        Assert-True (-not ($r.Errors -contains "CHANGELOG.md has no '## v0.3.0' section"))
+        # dry run does not look at the changelog
+        $r = Test-ReleaseTag -Tag 'web-v0.3.0' -DryRun -Root $tmp
+        Assert-Equal 0 @($r.Errors).Count
+    } finally { Remove-Item $tmp -Recurse -Force }
+}
 Test-Case 'Test-ReleaseTag origin/main missing is an error naming it' {
     $tmp = New-TempGitRepo
     try {
@@ -167,11 +180,37 @@ Test-Case 'Set-ReleaseBuildEnv sets the three vars' {
     foreach ($n in 'RELEASE_TRACK', 'RELEASE_COMMIT', 'RELEASE_NAME') { $old[$n] = [Environment]::GetEnvironmentVariable($n) }
     try {
         Copy-Item (Join-Path $fx 'release.json') $tmp
+        git -C $tmp add -A 2>&1 | Out-Null
+        git -C $tmp commit -q -m cfg 2>&1 | Out-Null
         Set-ReleaseBuildEnv -Track 'web' -Root $tmp
         Assert-Equal 'web' $env:RELEASE_TRACK
         Assert-Equal 'Bevy Skeleton' $env:RELEASE_NAME
         Assert-True ($env:RELEASE_COMMIT -match '^[0-9a-f]{7}(-dirty)?$')
     } finally {
+        foreach ($n in $old.Keys) { [Environment]::SetEnvironmentVariable($n, $old[$n]) }
+        Remove-Item $tmp -Recurse -Force
+    }
+}
+Test-Case 'Set-ReleaseBuildEnv refuses a -dirty build on CI, allows it locally' {
+    $tmp = New-TempGitRepo
+    $oldCi = $env:CI
+    $old = @{}
+    foreach ($n in 'RELEASE_TRACK', 'RELEASE_COMMIT', 'RELEASE_NAME') { $old[$n] = [Environment]::GetEnvironmentVariable($n) }
+    try {
+        Copy-Item (Join-Path $fx 'release.json') $tmp   # untracked file -> dirty
+        $env:CI = 'true'
+        Assert-Throws { Set-ReleaseBuildEnv -Track 'web' -Root $tmp } 'refusing a -dirty build on CI'
+        $env:CI = $null
+        Set-ReleaseBuildEnv -Track 'web' -Root $tmp
+        Assert-True ($env:RELEASE_COMMIT.EndsWith('-dirty')) $env:RELEASE_COMMIT
+        # clean tree on CI is fine
+        git -C $tmp add -A 2>&1 | Out-Null
+        git -C $tmp commit -q -m cfg 2>&1 | Out-Null
+        $env:CI = 'true'
+        Set-ReleaseBuildEnv -Track 'web' -Root $tmp
+        Assert-True (-not $env:RELEASE_COMMIT.EndsWith('-dirty')) $env:RELEASE_COMMIT
+    } finally {
+        $env:CI = $oldCi
         foreach ($n in $old.Keys) { [Environment]::SetEnvironmentVariable($n, $old[$n]) }
         Remove-Item $tmp -Recurse -Force
     }
@@ -194,6 +233,41 @@ Test-Case 'Set-ReleaseBuildEnv rejects an empty commit (no git repo)' {
         Copy-Item (Join-Path $fx 'release.json') $tmp
         Assert-Throws { Set-ReleaseBuildEnv -Track 'web' -Root $tmp } 'commit'
     } finally { Remove-Item $tmp -Recurse -Force }
+}
+
+# --- New-LicensePage ---
+# A fake `cargo` function stands in for the real one (a real cargo-about run takes minutes): the test checks the
+# arguments it is called with, the @@DISPLAY_NAME@@ substitution, and the failure path.
+Test-Case 'New-LicensePage passes target/--fail/config, encodes the display name, fails on cargo error' {
+    $tmp = New-TempDir 'rl-lic-'
+    try {
+        Copy-Item (Join-Path $fx 'release.json') $tmp
+        $global:CargoCalls = [System.Collections.Generic.List[string]]::new()
+        $global:CargoFail = $false
+        $realCargo = & (Get-Module ReleaseLib) { $script:Cargo }
+        $fake = {
+            $global:CargoCalls.Add($args -join ' ')
+            $global:LASTEXITCODE = 0
+            if ($args[0] -eq 'about' -and $args[1] -eq 'generate') {
+                if ($global:CargoFail) { $global:LASTEXITCODE = 1; return }
+                $o = [array]::IndexOf($args, '-o') + 1
+                Set-Content $args[$o] '<h1>@@DISPLAY_NAME@@</h1>' -NoNewline
+            }
+        }
+        & (Get-Module ReleaseLib) { param($b) $script:Cargo = $b } $fake
+        $out = Join-Path $tmp 'lic/page.html'
+        New-LicensePage -Target 'wasm32-unknown-unknown' -OutFile $out -Root $tmp
+        $gen = @($global:CargoCalls | Where-Object { $_ -like 'about generate*' })
+        Assert-Equal 1 $gen.Count
+        Assert-True ($gen[0].Contains('--fail') -and $gen[0].Contains('--target wasm32-unknown-unknown') -and $gen[0].Contains('about.toml') -and $gen[0].Contains('about.hbs')) $gen[0]
+        Assert-Equal '<h1>Bevy Skeleton</h1>' (Get-Content $out -Raw)
+        $global:CargoFail = $true
+        Assert-Throws { New-LicensePage -Target 'wasm32-unknown-unknown' -OutFile $out -Root $tmp } 'cargo about generate failed'
+    } finally {
+        & (Get-Module ReleaseLib) { param($b) $script:Cargo = $b } $realCargo
+        Remove-Variable CargoCalls, CargoFail -Scope Global -ErrorAction SilentlyContinue
+        Remove-Item $tmp -Recurse -Force
+    }
 }
 
 # --- Get-ReleaseConfig validation ---
