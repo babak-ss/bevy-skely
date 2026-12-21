@@ -90,10 +90,12 @@ jobs:
           deadline=$((SECONDS + 600))
           while [ "$SECONDS" -lt "$deadline" ]; do
             out=$(butler status "$ITCH_TARGET:$CHANNEL") || { echo "butler status failed"; sleep 15; continue; }
+            echo "--- butler status $ITCH_TARGET:$CHANNEL ---"
             echo "$out"
-            line=$(printf '%s\n' "$out" | grep -F "$VERSION" | grep -F "$CHANNEL" | head -n1 || true)
+            ver_re="(^|[^0-9.])${VERSION//./\\.}([^0-9.]|\$)"
+            line=$(printf '%s\n' "$out" | grep -E "$ver_re" | head -n1 || true)
             if [ -n "$line" ]; then
-              if printf '%s' "$line" | grep -qiE 'fail|error'; then
+              if printf '%s' "$line" | grep -qiE 'failed|error'; then
                 echo "::error::itch.io failed to process the build: $line"; exit 1
               fi
               if ! printf '%s' "$line" | grep -qiE 'process|pending|queue|wait'; then

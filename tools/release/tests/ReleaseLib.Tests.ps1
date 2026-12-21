@@ -311,6 +311,7 @@ Test-Case 'Expand-CheckSteps pins version, commit, name; output stays valid JSON
 # --- Publish-Draft / Publish-Release (fake gh) ---
 # Fake gh: records every call in $global:GhCalls; `release view` answers from $global:GhState
 # ('none' -> exit 1, 'draft' / 'public' -> {"isDraft":...}); everything else succeeds.
+$origGh = & (Get-Module ReleaseLib) { $script:Gh }
 function Use-FakeGh([string]$State) {
     $global:GhCalls = [System.Collections.Generic.List[string]]::new()
     $global:GhState = $State
@@ -318,7 +319,8 @@ function Use-FakeGh([string]$State) {
         $global:GhCalls.Add($args -join ' ')
         $global:LASTEXITCODE = 0
         if ($args[0] -eq 'release' -and $args[1] -eq 'view') {
-            if ($global:GhState -eq 'none') { $global:LASTEXITCODE = 1; return 'release not found' }
+            if ($global:GhState -eq 'none') { $global:LASTEXITCODE = 1; return 'HTTP 404: Release Not Found' }
+            if ($global:GhState -eq 'error') { $global:LASTEXITCODE = 1; return 'HTTP 401: Bad credentials' }
             return ('{{"isDraft":{0}}}' -f ($(if ($global:GhState -eq 'draft') { 'true' } else { 'false' })))
         }
     }
@@ -359,3 +361,12 @@ Test-Case 'Publish-Release: already public -> ok (rerun for itch.io), still sets
     Publish-Release -Tag 'web-v1.2.3'
     Assert-True ($global:GhCalls -contains 'release edit web-v1.2.3 --draft=false') ($global:GhCalls -join ' | ')
 }
+Test-Case 'Publish-Draft / Publish-Release: a gh failure other than "not found" throws with gh message, no create/edit' {
+    Use-FakeGh 'error'
+    Assert-Throws { Publish-Draft -Tag 'web-v1.2.3' -Assets 'a.zip' -NotesFile 'n.md' } 'Bad credentials'
+    Assert-Throws { Publish-Release -Tag 'web-v1.2.3' } 'Bad credentials'
+    Assert-Equal 0 @($global:GhCalls | Where-Object { $_ -notlike 'release view*' }).Count
+}
+# Put the real gh back so later tests / callers never see the fake.
+& (Get-Module ReleaseLib) { param($b) $script:Gh = $b } $origGh
+Remove-Variable GhCalls, GhState -Scope Global -ErrorAction SilentlyContinue

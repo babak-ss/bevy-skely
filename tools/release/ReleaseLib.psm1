@@ -218,11 +218,15 @@ function Expand-CheckSteps {
 # gh goes through this scriptblock so tests can swap in a fake.
 $script:Gh = { gh @args }
 
-# 'none' (no Release for the tag), 'draft' or 'public'. `gh release view` exits non-zero when it does not exist.
+# 'none' (gh says "not found"), 'draft' or 'public'. Any other gh failure (auth, network) throws with gh's message.
 function Get-ReleaseState {
     param([Parameter(Mandatory)][string]$Tag)
     $out = & $script:Gh release view $Tag --json isDraft 2>&1
-    if ($LASTEXITCODE -ne 0) { return 'none' }
+    if ($LASTEXITCODE -ne 0) {
+        $msg = ($out | Out-String).Trim()
+        if ($msg -match '(?i)not found') { return 'none' }
+        throw "gh release view $Tag failed: $msg"
+    }
     if (($out | Out-String | ConvertFrom-Json).isDraft) { 'draft' } else { 'public' }
 }
 
