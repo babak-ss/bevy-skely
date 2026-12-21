@@ -98,7 +98,6 @@ page's visibility.
 
 ## 5. Turn the track on
 
-Setup leaves a new game's Windows track off, and the script refuses to run while it is off. Set
-`"windows": true` under `tracks` in `release.json` for the first local run (step 1) and keep it
-only once that run passes; revert it when the build is not shippable yet. While it is `true`, a
-`windows-vX.Y.Z` tag is accepted. Shipping it is the `release` skill's job.
+Setup leaves Windows on. If `tracks.windows` is `false`, set it `true` for the first local run
+(step 1) and keep it only once that run passes. While it is `true`, a `windows-vX.Y.Z` tag is
+accepted. Shipping it is the `release` skill's job.

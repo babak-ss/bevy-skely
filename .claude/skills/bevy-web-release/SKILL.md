@@ -223,7 +223,7 @@ Verification level: <highest level reached with evidence>
 ## 6. Turn the track on
 
 `package-web.ps1` refuses while the track is off: set it to `true` locally for steps 4–5, and commit
-it only once the matrix passes and the report is filled. Setting `"web": true` under `tracks` in `release.json`
-(setup leaves it `false` in a new game, so no game gets a web release before it is ported). From
+it only once the matrix passes and the report is filled. Set `"web": true` under `tracks` in `release.json`.
+Setup leaves it `false` in a new game, so no game gets a web release before it is ported. From
 then on `ci.yml` runs the wasm check/clippy and a `web-vX.Y.Z` tag is accepted. Shipping it is the
 `release` skill's job.
