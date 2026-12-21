@@ -18,8 +18,8 @@ jobs:
             ['firefox headless default', firefox, { headless: true }],
             ['firefox headless force', firefox, { headless: true, firefoxUserPrefs: { 'webgl.force-enabled': true } }],
             ['firefox headless force+swrast', firefox, { headless: true, firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false, 'layers.acceleration.force-enabled': true } }],
-            ['firefox headed default', firefox, { headless: false }],
-            ['firefox headed force', firefox, { headless: false, firefoxUserPrefs: { 'webgl.force-enabled': true } }],
+            
+            
             ['chromium headless', chromium, { headless: true }],
             ['webkit headless', webkit, { headless: true }],
           ];
@@ -28,4 +28,4 @@ jobs:
             catch (e) { console.log(name + ': launch error ' + e.message.split('\n')[0]); }
           }
           JS
-          xvfb-run -a node probe.mjs
+          echo "--- no display"; node probe.mjs; echo "--- xvfb"; xvfb-run -a node probe.mjs
