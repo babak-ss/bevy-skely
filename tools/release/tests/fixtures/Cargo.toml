@@ -1,0 +1,11 @@
+[package]
+name = "fixture_game"
+version = "0.3.0"
+edition = "2024"
+
+[dependencies]
+bevy = "0.19.1"
+
+[[bin]]
+name = "fixture_game"
+path = "main.rs"

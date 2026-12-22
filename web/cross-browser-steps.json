@@ -1,0 +1,8 @@
+[
+  { "frames": 30 },
+  { "expectLog": "@@DISPLAY_NAME@@ @@VERSION@@ \\(web, @@COMMIT@@\\)" },
+  { "until": "document.title.includes(\"@@VERSION@@\")", "timeout": 5000 },
+  { "probe": "title", "eval": "document.title" },
+  { "shot": "start" },
+  { "loseContext": true }
+]

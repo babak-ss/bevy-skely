@@ -11,6 +11,10 @@ capabilities.
 | `docs/NEW_PROJECT.md` | Bootstrap standard, feature flags, observability conventions |
 | `docs/AGENT_TOOLING.md` | Which tool for inspection, mutation, screenshots, input, determinism |
 | `docs/TROUBLESHOOTING.md` | Known issues |
+| `release.json`, `tools/release/`, `web/` | Release config; packaging scripts (`package-windows.ps1`, `package-web.ps1`) and their helpers; the web page shell and cross-browser session |
+| `.claude/skills/{release,windows-release,bevy-web-release}/` | Release skills (project-level, travel with every new game) |
+| `.github/workflows/` | `ci`, `release`, `publish`; `kit-selftest` (skeleton only) |
+| `docs/RELEASING.md` | Release flow, version table, secrets, rehearsal |
 | `tools/brp_smoke/` | Tooling test fixture (removed by setup unless `-KeepSmoke`) |
 
 ## Default version strategy

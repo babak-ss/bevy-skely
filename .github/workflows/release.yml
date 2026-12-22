@@ -1,0 +1,176 @@
+name: release
+
+# A tag windows-vX.Y.Z / web-vX.Y.Z verifies, packages and makes a DRAFT GitHub Release.
+# A person checks it, then runs publish.yml. Also callable (kit-selftest.yml) as a dry run.
+on:
+  push:
+    tags: ['windows-v*', 'web-v*']
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, windows-vX.Y.Z or web-vX.Y.Z
+        type: string
+        required: true
+      dry_run:
+        description: Verify and package only; do not create the draft Release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    outputs:
+      track: ${{ steps.tag.outputs.track }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag
+        id: tag
+        shell: pwsh
+        env:
+          DRY_RUN: ${{ inputs.dry_run == true }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          Import-Module ./tools/release/ReleaseLib.psm1 -Force
+          $dry = $env:DRY_RUN -eq 'true'
+          $r = if ($dry) { Test-ReleaseTag -Tag $env:TAG -DryRun } else { Test-ReleaseTag -Tag $env:TAG }
+          if ($r.Errors.Count -gt 0) {
+            foreach ($e in $r.Errors) { Write-Host "::error::$e" }
+            exit 1
+          }
+          # Fail fast: a tag whose Release is already public cannot be released again (bump the version).
+          if (-not $dry -and (Get-ReleaseState -Tag $env:TAG) -eq 'public') {
+            Write-Host "::error::release $($env:TAG) is already public; bump the version"
+            exit 1
+          }
+          "track=$($r.Track)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$($r.Version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+  windows:
+    needs: verify
+    if: needs.verify.outputs.track == 'windows'
+    runs-on: windows-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0   # smaller target/ dir: the runner's disk is limited
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Package (no smoke run on the CI runner)
+        shell: pwsh
+        run: pwsh tools/release/package-windows.ps1 -SmokeSeconds 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: dist/*-windows.zip
+          if-no-files-found: error
+
+  web:
+    needs: verify
+    if: needs.verify.outputs.track == 'web'
+    runs-on: ubuntu-24.04 # pinned: Playwright 1.56 has no browsers for newer Ubuntu images
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0   # smaller target/ dir: the runner's disk is limited
+      BINARYEN_VERSION: version_134.a
+      BINARYEN_SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: System packages (Bevy build)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config
+      # apt's binaryen is too old for the reference-types / multivalue features current Rust emits.
+      - name: Binaryen (wasm-opt), pinned
+        run: |
+          url="https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/binaryen.tar.gz" "$url"
+          echo "${BINARYEN_SHA256}  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/binaryen-${BINARYEN_VERSION}/bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Package
+        shell: pwsh
+        run: pwsh tools/release/package-web.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-zip
+          path: dist/*-web.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-check
+          path: dist/web-check
+          if-no-files-found: warn
+
+  draft:
+    needs: [verify, windows, web]
+    if: >-
+      ${{ !cancelled() && inputs.dry_run != true
+      && needs.verify.result == 'success'
+      && contains(fromJSON('["success","skipped"]'), needs.windows.result)
+      && contains(fromJSON('["success","skipped"]'), needs.web.result) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-zip'
+          path: artifacts
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        if: needs.verify.outputs.track == 'web'
+        with:
+          pattern: web-check
+          path: web-check
+          merge-multiple: true
+      - name: Create or refresh the draft Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          Import-Module ./tools/release/ReleaseLib.psm1 -Force
+          $notes = Get-ChangelogSection -Version $env:VERSION
+          if ([string]::IsNullOrWhiteSpace($notes)) { throw "CHANGELOG.md has no body under '## v$($env:VERSION)'" }
+          $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -Path $notesFile -Value $notes
+          $assets = @(Get-ChildItem artifacts -Filter '*.zip' -File | ForEach-Object { $_.FullName })
+          if ($assets.Count -eq 0) { throw 'no zip artifact was downloaded' }
+          # Web track: the cross-browser report rides along on the Release (screenshots stay a workflow artifact).
+          $report = Join-Path 'web-check' 'report.json'
+          if (Test-Path $report) {
+            $c = Get-ReleaseConfig
+            $named = Join-Path $env:RUNNER_TEMP "$($c.archiveName)-$($env:VERSION)-web-check.json"
+            Copy-Item $report $named
+            $assets += $named
+          }
+          Publish-Draft -Tag $env:TAG -Assets $assets -NotesFile $notesFile
+          Write-Host "Draft Release $($env:TAG) is ready; check it, then run the publish workflow."

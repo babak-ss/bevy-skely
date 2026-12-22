@@ -10,7 +10,9 @@ pwsh scripts/setup.ps1            # bash: scripts/setup.sh
 Renames crate `bevy_skeleton` → folder name (`-Name x` to override), removes
 `tools/brp_smoke`, writes a project README, deletes the setup scripts, starts fresh git history
 (`-KeepHistory` to keep the skeleton's), commits, then `cargo fmt` + `cargo check`
-(`-SkipBuild` to defer). Then add your own remote: `git remote add origin <url>`.
+(`-SkipBuild` to defer). It also fills `release.json` (display/archive name, web track
+off until the game is ported with `bevy-web-release`), creates an empty `CHANGELOG.md`, and
+deletes skeleton-only files (`kit-selftest.yml`, `docs/superpowers/`). Then add your own remote: `git remote add origin <url>`.
 First build of Bevy takes several minutes; later builds are incremental.
 
 Alternative: `bevy new my_game` (Bevy CLI; uses TheBevyFlock templates) then copy
@@ -19,14 +21,21 @@ Alternative: `bevy new my_game` (Bevy CLI; uses TheBevyFlock templates) then cop
 ## What the skeleton contains
 
 ```
-Cargo.toml        bevy 0.19.1; features dev / agent-feedback / fast-compile; dev profiles
-Cargo.lock        pinned, verified dependency versions
-AGENTS.md         agent rules (Bevy skills, iteration loop, tooling map, verification levels)
-CLAUDE.md         "@AGENTS.md" so Claude Code loads the same rules
-src/main.rs       App, DefaultPlugins (1280x720 window), AppPlugin, DevPlugin (cfg dev)
-src/app.rs        AppPlugin: register application plugins here
-src/dev/mod.rs    DevPlugin: BrpExtrasPlugin (+ optional agent-feedback)
+Cargo.toml         bevy 0.19.1; features dev / agent-feedback / fast-compile; dev profiles
+Cargo.lock         pinned, verified dependency versions
+AGENTS.md          agent rules (Bevy skills, iteration loop, tooling map, verification levels)
+CLAUDE.md          "@AGENTS.md" so Claude Code loads the same rules
+src/main.rs        App, DefaultPlugins (1280x720 window), AppPlugin, DevPlugin (cfg dev)
+src/app.rs         AppPlugin: register application plugins here
+src/dev/mod.rs     DevPlugin: BrpExtrasPlugin (+ optional agent-feedback)
+src/build_info.rs  BuildInfoPlugin: version shown in log, title, corner label
 assets/
+release.json       per-game release config (names, tracks on/off, budgets)
+tools/release/     package-windows.ps1, package-web.ps1, helpers
+web/               index.html shell + cross-browser-steps.json (web track)
+.claude/skills/    release, windows-release, bevy-web-release
+.github/workflows/ ci, release, publish
+docs/RELEASING.md  release flow for a person
 ```
 Add folders (`src/<feature>/`, `tests/`, `examples/`) only when needed.
 

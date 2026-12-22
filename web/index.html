@@ -1,0 +1,136 @@
+<!doctype html>
+<!--
+  Browser shell for the wasm build. tools/release/package-web.ps1 stages it as index.html and
+  replaces @@DISPLAY_NAME@@ with the HTML-encoded displayName from release.json. The glue is
+  built as ./build/app.js (wasm-bindgen --out-name app). The Rust side binds the window to this
+  canvas: Window { canvas: Some("#bevy".into()), .. }.
+  Edit the background colour and the canvas sizing block; keep the rest.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>@@DISPLAY_NAME@@</title>
+  <link rel="icon" href="data:,">  <!-- replace with the game's icon; avoids a favicon 404 -->
+  <style>
+    html, body {
+      margin: 0; height: 100%; overflow: hidden;
+      background: #111;                 /* match the game's clear colour: no flash on load */
+      color: #eee; font: 16px/1.4 system-ui, sans-serif;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      touch-action: none;               /* no browser pan/zoom gestures over the game */
+    }
+    #stage { position: fixed; inset: 0; display: grid; place-items: center; }
+    /* Licence link: a small corner element over the page, bottom-LEFT (the in-game BuildInfo label is bottom-right). */
+    #legal { position: fixed; left: .5rem; bottom: .25rem; font-size: 11px; opacity: .6; pointer-events: none; z-index: 2; }
+    #legal a { color: inherit; pointer-events: auto; }
+    /* Canvas sizing. Pick ONE:
+       - fixed-size game (Window.resolution set, fit_canvas_to_parent: false): Bevy sizes the canvas;
+         never scale it with CSS (cursor coordinates would stop matching the picture).
+       - responsive game (fit_canvas_to_parent: true): let #stage size the canvas: */
+    /* #bevy { width: 100%; height: 100%; } */
+    #bevy { display: block; outline: none; }
+    .overlay {
+      position: fixed; inset: 0; display: grid; place-items: center; text-align: center;
+      background: rgba(0, 0, 0, .65); cursor: pointer; z-index: 1;
+    }
+    .overlay[hidden] { display: none; }
+    .overlay button { font: inherit; padding: .6em 1.4em; cursor: pointer; }
+  </style>
+
+  <script>
+    // Audio unlock. Browsers start every AudioContext "suspended" until a user gesture, and iOS
+    // suspends it again after backgrounding. Bevy's audio backend creates its own contexts, so wrap
+    // the constructor BEFORE the wasm loads, remember every context, and resume them on each gesture.
+    (() => {
+      const contexts = [];
+      // Read by cross-browser-check.mjs (audio state per engine).
+      window.__bevyWeb = { audioContexts: contexts };
+      const wrap = (Base) => Base && class extends Base {
+        constructor(...args) { super(...args); contexts.push(this); }
+      };
+      if (window.AudioContext) window.AudioContext = wrap(window.AudioContext);
+      if (window.webkitAudioContext) window.webkitAudioContext = wrap(window.webkitAudioContext);
+      const resumeAll = () => {
+        for (const c of contexts) if (c.state !== "running" && c.state !== "closed") c.resume().catch(() => {});
+      };
+      for (const type of ["pointerdown", "pointerup", "keydown", "touchend", "click"]) {
+        document.addEventListener(type, resumeAll, { capture: true });
+      }
+      // The game stops ticking while the tab is hidden (no requestAnimationFrame), so stop its sound
+      // too, and bring it back when the player returns.
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          for (const c of contexts) if (c.state === "running") c.suspend().catch(() => {});
+        } else if (navigator.userActivation?.hasBeenActive ?? true) {
+          resumeAll();
+        }
+      });
+    })();
+  </script>
+</head>
+<body>
+  <div id="stage"><canvas id="bevy" tabindex="0" aria-label="@@DISPLAY_NAME@@"></canvas></div>
+
+  <footer id="legal"><a href="licenses/THIRD_PARTY_LICENSES.html" target="_blank" rel="noopener">Licences</a></footer>
+
+  <div id="status" class="overlay" role="status"><p id="status-text">Loading…</p></div>
+  <div id="play" class="overlay" hidden><button type="button">Click to play</button></div>
+  <div id="lost" class="overlay" hidden>
+    <p>The browser reset the graphics.<br><button type="button" onclick="location.reload()">Reload</button></p>
+  </div>
+
+  <script type="module">
+    const ENTRY = "./build/app.js";
+
+    const canvas = document.getElementById("bevy");
+    const status = document.getElementById("status");
+    const statusText = document.getElementById("status-text");
+    const play = document.getElementById("play");
+    const lost = document.getElementById("lost");
+
+    // Shell state for tests and tooling: loading | ready | error | lost.
+    const setState = (s) => { document.documentElement.dataset.state = s; };
+    setState("loading");
+
+    const fail = (msg) => {
+      setState("error");
+      statusText.textContent = "The game stopped: " + msg + ". Reload the page to try again.";
+      status.hidden = false;
+      play.hidden = true;
+    };
+
+    // Keep browser defaults off the game: no context menu on right click, no page scroll or
+    // zoom from the wheel, no middle-click autoscroll. (Window.prevent_default_event_handling,
+    // on by default, covers keys like Tab, F5 and the arrows while the canvas has focus.)
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    canvas.addEventListener("wheel", (e) => e.preventDefault(), { passive: false });
+    canvas.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
+
+    // A lost WebGL context crashes or blacks out a Bevy app; tell the player instead of freezing.
+    canvas.addEventListener("webglcontextlost", () => { lost.hidden = false; setState("lost"); });
+
+    window.addEventListener("error", (e) => fail(e.message || "script error"));
+    window.addEventListener("unhandledrejection", (e) => fail(String(e.reason?.message ?? e.reason)));
+
+    // One click gives the user activation audio needs and focuses the canvas so keys reach the
+    // game, also inside a portal's iframe.
+    play.addEventListener("click", () => {
+      play.hidden = true;
+      canvas.focus();
+    });
+
+    try {
+      // Dynamic import: a missing or broken glue file lands in catch in every browser (a static
+      // import that fails to resolve stops the whole module before any handler exists).
+      const { default: init } = await import(ENTRY);
+      await init();             // Bevy spawns its event loop on the web, so this returns once running
+      status.hidden = true;
+      play.hidden = false;
+      setState("ready");
+    } catch (e) {
+      fail(String(e?.message ?? e));
+    }
+  </script>
+</body>
+</html>

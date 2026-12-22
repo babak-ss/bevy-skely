@@ -1,0 +1,117 @@
+name: publish
+
+# Manual step after a person has checked the draft Release: makes it public and, when
+# BUTLER_API_KEY (secret) and ITCH_TARGET (variable, "user/game") are set, pushes it to itch.io.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, windows-vX.Y.Z or web-vX.Y.Z
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      ITCH_TARGET: ${{ vars.ITCH_TARGET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+      - name: Verify tag
+        id: tag
+        shell: pwsh
+        run: |
+          Import-Module ./tools/release/ReleaseLib.psm1 -Force
+          $r = Test-ReleaseTag -Tag $env:TAG
+          if ($r.Errors.Count -gt 0) {
+            foreach ($e in $r.Errors) { Write-Host "::error::$e" }
+            exit 1
+          }
+          "track=$($r.Track)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$($r.Version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          # itch.io channel per track.
+          $channel = if ($r.Track -eq 'web') { 'html5' } else { 'windows' }
+          "channel=$channel" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Release holds exactly one zip?
+        run: |
+          n=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(endswith(".zip"))] | length')
+          [ "$n" -eq 1 ] || { echo "::error::expected exactly one zip in the Release, found $n; fix the Release before making it public"; exit 1; }
+      - name: Make the Release public
+        shell: pwsh
+        run: |
+          Import-Module ./tools/release/ReleaseLib.psm1 -Force
+          Publish-Release -Tag $env:TAG
+      - name: itch.io configured?
+        id: itch
+        shell: pwsh
+        env:
+          HAS_KEY: ${{ secrets.BUTLER_API_KEY != '' }}
+        run: |
+          if ($env:HAS_KEY -eq 'true' -and $env:ITCH_TARGET) {
+            'enabled=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            'enabled=false' | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host '::notice::itch.io push skipped: set secret BUTLER_API_KEY and variable ITCH_TARGET (user/game) to enable it.'
+          }
+      - name: Download the zip from the Release
+        if: steps.itch.outputs.enabled == 'true'
+        run: gh release download "$TAG" --pattern '*.zip' --dir itch --repo "$GITHUB_REPOSITORY"
+      - name: Install butler (pinned)
+        if: steps.itch.outputs.enabled == 'true'
+        env:
+          BUTLER_VERSION: 15.32.0
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/butler.zip" https://broth.itch.zone/butler/linux-amd64/${BUTLER_VERSION}/archive/default
+          mkdir -p "$RUNNER_TEMP/butler"
+          unzip -q -o "$RUNNER_TEMP/butler.zip" -d "$RUNNER_TEMP/butler"
+          chmod +x "$RUNNER_TEMP/butler/butler"
+          echo "$RUNNER_TEMP/butler" >> "$GITHUB_PATH"
+      - name: Push to itch.io
+        if: steps.itch.outputs.enabled == 'true'
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          CHANNEL: ${{ steps.tag.outputs.channel }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          shopt -s nullglob
+          zips=(itch/*.zip)
+          [ "${#zips[@]}" -eq 1 ] || { echo "::error::expected exactly one zip in the Release, found ${#zips[@]}"; exit 1; }
+          butler push "${zips[0]}" "$ITCH_TARGET:$CHANNEL" --userversion "$VERSION"
+      - name: Wait until itch.io has processed the build
+        if: steps.itch.outputs.enabled == 'true'
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          CHANNEL: ${{ steps.tag.outputs.channel }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          deadline=$((SECONDS + 600))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            out=$(butler status "$ITCH_TARGET:$CHANNEL") || { echo "butler status failed"; sleep 15; continue; }
+            echo "--- butler status $ITCH_TARGET:$CHANNEL ---"
+            echo "$out"
+            ver_re="(^|[^0-9.])${VERSION//./\\.}([^0-9.]|\$)"
+            lines=$(printf '%s\n' "$out" | grep -E "$ver_re" || true)
+            if [ -n "$lines" ]; then
+              if printf '%s\n' "$lines" | grep -qiE '\b(failed|error)\b'; then
+                echo "::error::itch.io failed to process the build:"; printf '%s\n' "$lines"; exit 1
+              fi
+              if ! printf '%s\n' "$lines" | grep -qiE '\b(processing|pending|queued|waiting)\b'; then
+                echo "itch.io processed $VERSION on $CHANNEL"; exit 0
+              fi
+            fi
+            sleep 15
+          done
+          echo "::error::itch.io did not finish processing $VERSION on $CHANNEL within 10 minutes"
+          exit 1

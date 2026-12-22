@@ -76,3 +76,11 @@ cargo test
 cargo check --release --no-default-features   # proves app builds without dev tooling
 ```
 Runtime/visual checks only when they add value for the change.
+When `tracks.web` is `true` in `release.json`, the gate also runs
+`cargo check --target wasm32-unknown-unknown --release --no-default-features` and
+`cargo clippy --target wasm32-unknown-unknown --no-default-features -- -D warnings`.
+
+## Releases
+Ship with `/release` (skill `release`; track skills `windows-release`, `bevy-web-release`).
+Per-game values: `release.json`. The flow, version table, secrets: `docs/RELEASING.md`.
+Never tag, push, publish or upload without the user's yes to that action.

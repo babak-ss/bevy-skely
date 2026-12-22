@@ -1,0 +1,9 @@
+{
+  "displayName": "Bevy Skeleton",
+  "archiveName": "BevySkeleton",
+  "tracks": { "windows": true, "web": true },
+  "devMarkers": ["bevy_remote", "bevy_brp_extras", "brp_extras"],
+  "extraLicenses": [],
+  "web": { "budgetMB": 50, "maxFiles": 1000, "crossBrowser": true },
+  "windows": { "smokeSeconds": 20 }
+}
