@@ -143,9 +143,8 @@ async function clickPlay(page) {
 }
 
 // On a display-less Linux box package-web.ps1 runs this under xvfb-run, because headless Firefox
-// gets no WebGL2 without a display. Chromium and WebKit get WebGL2 without one, and WebKit under
-// Xvfb hit a wasm out-of-bounds trap on CI, so only Firefox keeps the display; the others launch
-// exactly as they would with no X server. Elsewhere every engine sees the normal environment.
+// gets no WebGL2 without a display. Chromium and WebKit get WebGL2 without one, so
+// only Firefox keeps the display; the others launch exactly as they would with no X server. Elsewhere every engine sees the normal environment.
 function engineEnv(engine) {
   if (process.platform !== "linux" || flag("headed") || engine === "firefox") return process.env;
   const env = { ...process.env };
@@ -153,25 +152,41 @@ function engineEnv(engine) {
   return env;
 }
 
+// Playwright's emulated deviceScaleFactor leaves devicePixelContentBox at CSS px in Chromium and
+// Firefox, and winit sizes the canvas from that box: a fixed-size game would render at 1/dpr of its
+// resolution, which no real screen does. So give those two a real device scale. WebKit has no
+// devicePixelContentBox, so emulation is faithful there.
+function scaleOptions(engine, dpr) {
+  if (engine === "chromium") {
+    return { launch: { args: [`--force-device-scale-factor=${dpr}`, `--window-size=${vw},${vh}`] }, page: { viewport: null } };
+  }
+  if (engine === "firefox") {
+    return { launch: { firefoxUserPrefs: { "layout.css.devPixelsPerPx": String(dpr) } }, page: { viewport: null } };
+  }
+  return { launch: {}, page: { viewport: { width: vw, height: vh }, deviceScaleFactor: dpr } };
+}
+
+// Firefox rejects the audio backend's pending promises when a page with sound is reloaded.
+const UNLOAD_NOISE = /InvalidStateError: Navigated away from page/;
+
 async function run(engine, dpr) {
   const name = `${engine}-dpr${dpr}`;
   const dir = join(outDir, name);
   await mkdir(dir, { recursive: true });
   const r = { run: name, errors: [], warnings: [], logs: [], http: [], probes: {}, shots: [] };
+  const scale = scaleOptions(engine, dpr);
   let browser;
   try {
-    browser = await playwright[engine].launch({ headless: !flag("headed"), env: engineEnv(engine) });
+    browser = await playwright[engine].launch({ headless: !flag("headed"), env: engineEnv(engine), ...scale.launch });
   } catch (e) {
     r.errors.push(`launch failed: ${e.message.split("\n")[0]}`);
     return r;
   }
-  const page = await browser.newPage({
-    viewport: { width: vw, height: vh }, deviceScaleFactor: dpr,
-    reducedMotion: flag("reduced-motion") ? "reduce" : "no-preference",
-  });
+  const page = await browser.newPage({ ...scale.page, reducedMotion: flag("reduced-motion") ? "reduce" : "no-preference" });
+  if (engine === "firefox") await page.setViewportSize({ width: vw, height: vh });
   page.on("console", (m) => {
     r.logs.push(m.text());
-    if (m.type() === "error") r.errors.push(`console: ${m.text()}`);
+    if (m.type() === "error" && !UNLOAD_NOISE.test(m.text())) r.errors.push(`console: ${m.text()}`);
     else if (m.type() === "warning") r.warnings.push(m.text());
   });
   page.on("pageerror", (e) => r.errors.push(`page: ${e.message}`));
@@ -187,6 +202,8 @@ async function run(engine, dpr) {
     const ready = await waitReady(page);
     r.startup = ready;
     if (ready.state !== "ready") throw new Error(`shell state ${ready.state}`);
+    r.page = await page.evaluate("({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio })");
+    if (r.page.dpr !== dpr) r.errors.push(`page has devicePixelRatio ${r.page.dpr}, wanted ${dpr}`);
     r.backend = await page.evaluate(PROBE_BACKEND);
     r.audioBeforeGesture = await page.evaluate(AUDIO);
     await clickPlay(page);

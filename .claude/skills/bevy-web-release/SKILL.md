@@ -155,8 +155,13 @@ Reading the run:
 - on Linux without a display, headless Firefox gets no WebGL2 at all (`canvas.getContext()
   returned null`); `package-web.ps1` runs the checker under `xvfb-run` there, so do the same
   when you call the checker by hand on a Linux box or container. The checker hands that display
-  to Firefox only: WebKit under Xvfb hit a wasm out-of-bounds trap on CI, while Chromium and
-  WebKit get WebGL2 headless without one;
+  to Firefox only; Chromium and WebKit get WebGL2 headless without one;
+- a random startup crash in one engine only (out-of-bounds trap, allocator assertion) can be the
+  engine's wasm compiler: Playwright 1.56's WebKit 26.0 did it on Linux, about 1 run in 17.
+  Before blaming the game, loop the start 40 times on that engine, again with its compiler off
+  (`JSC_useOMGJIT=false`), and on the newest Playwright;
+- `--dpr` is a real device scale in Chromium and Firefox (launch flag / pref). Playwright's own
+  `deviceScaleFactor` emulation is not: a fixed-size Bevy window renders at 1/dpr there;
 - automated browsers skip the autoplay rule, so audio contexts read `running` before the
   gesture: the unlock itself is a by-hand check;
 - Playwright's WebKit build on Windows has no Web Audio (`webAudioApi=false`, no contexts):

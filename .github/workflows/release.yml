@@ -87,7 +87,7 @@ jobs:
   web:
     needs: verify
     if: needs.verify.outputs.track == 'web'
-    runs-on: ubuntu-24.04 # pinned: Playwright 1.56 has no browsers for newer Ubuntu images
+    runs-on: ubuntu-24.04 # pinned: Playwright has browsers for named Ubuntu releases only
     env:
       CARGO_PROFILE_DEV_DEBUG: 0   # smaller target/ dir: the runner's disk is limited
       BINARYEN_VERSION: version_134.a
