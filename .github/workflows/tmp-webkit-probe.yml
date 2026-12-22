@@ -12,12 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: default, pw: '1.56', env: 'A=1' }
-          - { id: no-omg, pw: '1.56', env: 'JSC_useOMGJIT=false' }
-          - { id: no-bbq-omg, pw: '1.56', env: 'JSC_useBBQJIT=false JSC_useOMGJIT=false' }
-          - { id: no-concurrent, pw: '1.56', env: 'JSC_useConcurrentJIT=false' }
-          - { id: no-fastmem, pw: '1.56', env: 'JSC_useWasmFastMemory=false' }
-          - { id: latest, pw: 'latest', env: 'A=1' }
+          - { id: new-1, pw: '1.66.1', env: 'A=1' }
+          - { id: new-2, pw: '1.66.1', env: 'A=1' }
+          - { id: new-3, pw: '1.66.1', env: 'A=1' }
+          - { id: new-4, pw: '1.66.1', env: 'A=1' }
     steps:
       - env: { GH_TOKEN: '${{ github.token }}' }
         run: gh run download 50869341674 -R ${{ github.repository }} -n web-zip -D z && unzip -q z/*.zip -d site
