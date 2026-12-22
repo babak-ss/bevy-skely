@@ -166,8 +166,10 @@ function scaleOptions(engine, dpr) {
   return { launch: {}, page: { viewport: { width: vw, height: vh }, deviceScaleFactor: dpr } };
 }
 
-// Firefox rejects the audio backend's pending promises when a page with sound is reloaded.
-const UNLOAD_NOISE = /InvalidStateError: Navigated away from page/;
+// Firefox rejects the audio backend's pending promises when a page with sound is reloaded; the second
+// message is its answer to a start of the audio that is still waiting (no sound device, as on CI).
+// Only a reload excuses them: in the middle of a session they mean that the game's audio died.
+const UNLOAD_NOISE = /InvalidStateError: (Navigated away from page|Closed before resume completed)/;
 
 async function run(engine, dpr) {
   const name = `${engine}-dpr${dpr}`;
@@ -175,6 +177,7 @@ async function run(engine, dpr) {
   await mkdir(dir, { recursive: true });
   const r = { run: name, errors: [], warnings: [], logs: [], http: [], probes: {}, shots: [] };
   const scale = scaleOptions(engine, dpr);
+  let reloading = false;
   let browser;
   try {
     browser = await playwright[engine].launch({ headless: !flag("headed"), env: engineEnv(engine), ...scale.launch });
@@ -186,7 +189,8 @@ async function run(engine, dpr) {
   if (engine === "firefox") await page.setViewportSize({ width: vw, height: vh });
   page.on("console", (m) => {
     r.logs.push(m.text());
-    if (m.type() === "error" && !UNLOAD_NOISE.test(m.text())) r.errors.push(`console: ${m.text()}`);
+    const noise = reloading && UNLOAD_NOISE.test(m.text());
+    if (m.type() === "error" && !noise) r.errors.push(`console: ${m.text()}`);
     else if (m.type() === "warning") r.warnings.push(m.text());
   });
   page.on("pageerror", (e) => r.errors.push(`page: ${e.message}`));
@@ -227,7 +231,7 @@ async function run(engine, dpr) {
         const re = new RegExp(s.expectLog);
         if (!r.logs.some((l) => re.test(l))) r.errors.push(`expectLog: no console message matches /${s.expectLog}/`);
       }
-      else if ("reload" in s) { if (s.reload) { await page.reload(); await waitReady(page); await clickPlay(page); } }
+      else if ("reload" in s) { if (s.reload) { reloading = true; await page.reload(); await waitReady(page); reloading = false; await clickPlay(page); } }
       else if ("loseContext" in s) {
         if (s.loseContext) {
         const lost = await page.evaluate(`(() => { const gl = document.querySelector("canvas").getContext("webgl2");
