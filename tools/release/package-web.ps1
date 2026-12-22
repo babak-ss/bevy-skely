@@ -142,7 +142,9 @@ try {
     if ($crossBrowser) {
         $pw = Join-Path $dist '.playwright'
         New-Item -ItemType Directory -Force $pw | Out-Null
-        npm i --prefix $pw --no-audit --no-fund --loglevel error playwright@1.56
+        # Exact version: it pins the three engines. WebKit 26.0 (Playwright 1.56) crashed about 1 run in 17
+        # on Linux, inside its optimising wasm compiler.
+        npm i --prefix $pw --no-audit --no-fund --loglevel error playwright@1.66.1
         if ($LASTEXITCODE -ne 0) { Fail 'npm install playwright failed' }
         Push-Location $pw
         try {
