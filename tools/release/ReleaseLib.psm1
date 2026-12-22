@@ -263,7 +263,11 @@ function Get-ReleaseState {
     $out = & $script:Gh release view $Tag --json isDraft 2>&1
     if ($LASTEXITCODE -ne 0) {
         $msg = ($out | Out-String).Trim()
-        if ($msg -match '(?i)not found') { return 'none' }
+        if ($msg -match '(?i)not found') {
+            # An answer, not a failure: a runner ends each pwsh step with `exit $LASTEXITCODE`.
+            $global:LASTEXITCODE = 0
+            return 'none'
+        }
         throw "gh release view $Tag failed: $msg"
     }
     if (($out | Out-String | ConvertFrom-Json).isDraft) { 'draft' } else { 'public' }
@@ -301,5 +305,5 @@ function Publish-Release {
 }
 
 Export-ModuleMember -Function Get-ReleaseConfig, Get-CargoVersion, Get-BinaryName, Get-ReleaseCommit,
-    Get-ChangelogSection, Test-ReleaseTag, Set-ReleaseBuildEnv, Get-StageAssetsCopy,
+    Get-ChangelogSection, Test-ReleaseTag, Get-ReleaseState, Set-ReleaseBuildEnv, Get-StageAssetsCopy,
     Get-WasmBindgenVersion, Get-BinaryStringProblems, Invoke-NativeGate, New-LicensePage, Test-DevCratesAbsent, Expand-CheckSteps, Publish-Draft, Publish-Release
